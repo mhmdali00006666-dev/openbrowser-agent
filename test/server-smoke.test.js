@@ -60,6 +60,14 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
   assert.equal(dashboard.status, 200);
   assert.match(await dashboard.text(), /OpenBrowser Agent/);
 
+  const samePortDashboard = await fetch(BASE + "/");
+  assert.equal(samePortDashboard.status, 200);
+  assert.match(await samePortDashboard.text(), /OpenBrowser Agent/);
+  const liveStream = await fetch(BASE + "/live.mjpg");
+  assert.equal(liveStream.status, 200);
+  assert.ok(liveStream.headers.get("content-type").includes("multipart/x-mixed-replace"));
+  await liveStream.body.cancel();
+
   const screenshot = await fetch(DASHBOARD + "/api/screenshot");
   assert.equal(screenshot.status, 200);
   const screenshotBytes = Buffer.from(await screenshot.arrayBuffer());
