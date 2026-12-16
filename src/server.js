@@ -167,7 +167,7 @@ function createMcpServer() {
   mcp.registerTool("browser_prepare_upload", {
     title: "Prepare upload file",
     description: "Save a user-provided file in the isolated uploads folder. The file is not attached to a website until browser_upload_file is called.",
-    inputSchema: { filename: z.string().min(1).max(120), base64: z.string().min(1).max(11000000) }
+    inputSchema: { filename: z.string().min(1).max(120), base64: z.string().min(1).max(3800000) }
   }, async ({ filename, base64 }) => safely(async () => textResult(await browser.prepareUpload(filename, base64))));
 
   mcp.registerTool("browser_upload_file", {
