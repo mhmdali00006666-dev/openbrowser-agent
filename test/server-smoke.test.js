@@ -185,7 +185,7 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
   assert.equal(hovered.hovered, true);
 
   const aliasOpen = await callTool(9, "browser_open", { url: "https://example.com" });
-  assert.match(aliasOpen.url, /example\\.com/);
+  assert.match(aliasOpen.url, /example\.com/);
 
   const status = await callTool(10, "browser_status", {});
   assert.equal(status.ready, true);
@@ -218,5 +218,5 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
   const stoppedStatus = await callTool(16, "browser_status", {});
   assert.equal(stoppedStatus.ready, false);
   const reopened = await callTool(17, "browser_open", { url: "https://example.com" });
-  assert.match(reopened.url, /example\\.com/);
+  assert.match(reopened.url, /example\.com/);
 });
