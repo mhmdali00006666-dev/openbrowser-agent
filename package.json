@@ -1,0 +1,20 @@
+{
+  "name": "openbrowser-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted Playwright browser automation with MCP and a human-supervised dashboard.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "check": "node --check src/server.js && node --check src/browser.js && node --check src/security.js && node --check test/security.test.js",
+    "tunnel": "bash scripts/run-tunnel.sh",
+    "codespace:start": "bash scripts/codespace-start.sh"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "playwright": "1.66.0",
+    "zod": "4.1.12"
+  }
+}

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenBrowser Agent — Live Control</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;background:#0b1020;color:#e8edf7}
+*{box-sizing:border-box}body{margin:0;padding:18px;max-width:1500px;margin-inline:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+h1{font-size:20px;margin:0}.muted{color:#9aa8c2;font-size:13px}
+.status{padding:7px 11px;border:1px solid #2c3a57;border-radius:99px;font-size:12px}
+.panel{background:#121a2d;border:1px solid #24314c;border-radius:14px;padding:13px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input,button{font:inherit;border-radius:9px;border:1px solid #31415f;padding:10px;background:#0c1427;color:#eef3ff}
+input{min-width:0;flex:1}button{cursor:pointer;background:#1b2b48}button:hover{background:#263b60}
+button.primary{background:#245a9e;border-color:#3877be}
+button.danger{border-color:#87504a;color:#ffc4ba}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px}
+.screen{padding:8px;background:#050913;border-radius:10px;overflow:hidden}
+#screen{display:block;width:100%;height:auto;cursor:crosshair;min-height:220px;object-fit:contain}
+.side{display:flex;flex-direction:column;gap:10px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;color:#c5d2e9;font-size:12px;max-height:180px;overflow:auto}
+label{font-size:12px;color:#aab8d0}
+.small{font-size:11px;color:#8595b3}
+@media(max-width:850px){.layout{grid-template-columns:1fr}body{padding:10px}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>OpenBrowser Agent</h1><div class="muted">Live browser view · human-controlled session</div></div>
+  <div id="badge" class="status">Connecting…</div>
+</header>
+<div class="panel">
+  <div class="row">
+    <input id="url" type="url" placeholder="https://example.com" autocomplete="off">
+    <button class="primary" id="go">Navigate</button>
+    <button id="back">Back</button>
+    <button id="refresh">Refresh</button>
+  </div>
+  <div class="small" style="margin-top:8px">Sign in manually in this browser. Browser profile persists in this Codespace; keep this dashboard port private.</div>
+</div>
+<div class="layout">
+  <main class="panel">
+    <div class="row" style="justify-content:space-between;margin-bottom:9px">
+      <strong>Live browser viewport</strong>
+      <span class="small">Click the image to interact with the page</span>
+    </div>
+    <div class="screen"><img id="screen" alt="Live browser screenshot"></div>
+  </main>
+  <aside class="side">
+    <section class="panel">
+      <strong>Keyboard input</strong>
+      <div class="row" style="margin-top:9px"><input id="typing" placeholder="Text to type" autocomplete="off"><button id="type">Type</button></div>
+      <div class="row" style="margin-top:8px"><input id="key" placeholder="Enter / Tab / Escape"><button id="press">Press key</button></div>
+    </section>
+    <section class="panel">
+      <strong>Form field</strong>
+      <label for="selector">CSS selector</label>
+      <input id="selector" placeholder="input[name=email]" style="width:100%;margin:6px 0">
+      <label for="value">Value (not stored in logs)</label>
+      <input id="value" placeholder="Value to fill" style="width:100%;margin:6px 0">
+      <button id="fill">Fill field</button>
+      <div class="small" style="margin-top:7px">Filling does not submit the form.</div>
+    </section>
+    <section class="panel">
+      <strong>Session status</strong>
+      <div id="meta" class="small" style="margin:8px 0">Waiting for browser…</div>
+      <pre id="error"></pre>
+    </section>
+  </aside>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+async function post(path, data) {
+  const response = await fetch(path, {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data || {})});
+  const result = await response.json();
+  if (!response.ok || result.ok === false) throw new Error(result.error || "Action failed");
+  return result;
+}
+function showError(error) { $("error").textContent = error ? String(error) : ""; }
+async function act(path, data) {
+  try { await post(path, data); showError(""); await status(); refreshScreen(); }
+  catch (error) { showError(error.message); }
+}
+async function status() {
+  try {
+    const s = await (await fetch("/api/status",{cache:"no-store"})).json();
+    $("badge").textContent = s.ready ? "Browser ready · " + s.tabs + " tab(s)" : "Browser unavailable";
+    $("url").value = s.url && s.url !== "about:blank" ? s.url : $("url").value;
+    $("meta").textContent = "Title: " + (s.title || "—") + "\nURL: " + (s.url || "—") + "\nLast action: " + (s.lastAction || "—") + "\nHeadless: " + s.headless;
+    if (s.lastError) showError(s.lastError);
+  } catch (error) { $("badge").textContent = "Disconnected"; showError(error.message); }
+}
+function refreshScreen() { $("screen").src = "/api/screenshot?t=" + Date.now(); }
+$("go").onclick = () => act("/api/navigate",{url:$("url").value});
+$("url").addEventListener("keydown",(event)=>{if(event.key==="Enter")$("go").click();});
+$("back").onclick = () => act("/api/back");
+$("refresh").onclick = () => act("/api/refresh");
+$("type").onclick = () => { const value=$("typing").value; $("typing").value=""; act("/api/type",{text:value}); };
+$("typing").addEventListener("keydown",(event)=>{if(event.key==="Enter")$("type").click();});
+$("press").onclick = () => act("/api/key",{key:$("key").value});
+$("fill").onclick = () => act("/api/fill",{selector:$("selector").value,value:$("value").value});
+$("screen").addEventListener("click",(event)=>{
+  const rect=$("screen").getBoundingClientRect();
+  const x=(event.clientX-rect.left)/rect.width*1280;
+  const y=(event.clientY-rect.top)/rect.height*850;
+  act("/api/click-point",{x,y});
+});
+status();refreshScreen();
+setInterval(()=>{status();refreshScreen();},1600);
+</script>
+</body>
+</html>

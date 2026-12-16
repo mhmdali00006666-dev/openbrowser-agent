@@ -1,0 +1,23 @@
+{
+  "name": "OpenBrowser Agent",
+  "image": "mcr.microsoft.com/playwright:v1.66.0-noble",
+  "remoteUser": "pwuser",
+  "forwardPorts": [8788],
+  "portsAttributes": {
+    "8788": {
+      "label": "OpenBrowser live dashboard",
+      "onAutoForward": "openBrowser",
+      "visibility": "private"
+    }
+  },
+  "postCreateCommand": "npm install",
+  "postStartCommand": "npm run codespace:start",
+  "shutdownAction": "stopContainer",
+  "containerEnv": {
+    "HEADLESS": "true",
+    "DATA_DIR": ".runtime",
+    "MCP_PORT": "8765",
+    "DASHBOARD_PORT": "8788",
+    "PLAYWRIGHT_BROWSERS_PATH": "/ms-playwright"
+  }
+}
