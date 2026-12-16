@@ -2,7 +2,7 @@ import { Sandbox } from "@vercel/sandbox";
 import { hasValidBearerToken } from "../src/runtime-auth.js";
 
 const PORT = 3988;
-const WORKDIR = "/vercel/sandbox";
+const WORKDIR = "/vercel/openbrowser-agent";
 const SANDBOX_TIMEOUT_MS = 15 * 60 * 1000;
 const MAX_REQUEST_BYTES = 3 * 1024 * 1024;
 
