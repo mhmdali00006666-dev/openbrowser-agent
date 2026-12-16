@@ -48,6 +48,21 @@ export class BrowserController {
       }
     });
 
+    // Apply the same destination policy to WebSocket connections before forwarding them.
+    await this.context.routeWebSocket("**/*", async (socket) => {
+      try {
+        const target = new URL(socket.url());
+        if (target.protocol === "ws:") target.protocol = "http:";
+        else if (target.protocol === "wss:") target.protocol = "https:";
+        else throw new Error("Unsupported WebSocket protocol.");
+        await assertSafeHttpUrl(target.href, { resolveDns: true });
+        socket.connectToServer();
+      } catch (error) {
+        this.lastError = error instanceof Error ? error.message : String(error);
+        await socket.close({ code: 1008, reason: "Blocked by browser network policy" });
+      }
+    });
+
     this.page = this.context.pages()[0] || await this.context.newPage();
     this.context.on("page", (page) => {
       this.page = page;
