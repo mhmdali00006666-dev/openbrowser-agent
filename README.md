@@ -26,7 +26,7 @@ The server exposes both the original tool names and compatibility aliases expect
 ## Quick start: GitHub Codespaces
 
 1. Open this repository and choose **Code → Codespaces → Create codespace on main**.
-2. Wait for the development container to finish creating. The dashboard is forwarded on port **8788** and should remain **Private**.
+2. Wait for the development container to finish creating. The dashboard is available on the same MCP process at **3988** and is also forwarded on port **8788** and should remain **Private**.
 3. Open the forwarded **Browser Dashboard** port. Navigate to a website and sign in manually. The browser profile is saved inside the Codespace, not committed to Git.
 4. To expose the MCP server to ChatGPT, add these **Codespaces secrets** in GitHub Settings → Secrets and variables → Codespaces, then make them available to this repository:
    - `CONTROL_PLANE_API_KEY`: a restricted OpenAI runtime key with **Tunnels Read** and **Tunnels Use**.
@@ -39,7 +39,9 @@ Never put runtime keys, browser cookies, session files, or real credentials into
 ## MCP endpoint and tools
 
 - MCP: `http://127.0.0.1:3988/mcp` (private to the Codespace).
-- Dashboard: Codespaces-forwarded port `8788` (keep it private).
+- Dashboard and live stream: `http://127.0.0.1:3988/` and `http://127.0.0.1:3988/live.mjpg`.
+- Dashboard: `http://127.0.0.1:3988/` and Codespaces-forwarded port `8788` (keep it private).
+- Live view stream: `/live.mjpg` on either dashboard origin.
 - Health: `http://127.0.0.1:3988/healthz`; readiness: `http://127.0.0.1:3988/readyz`.
 
 Connector-compatible tools: `web_search`, `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_press`, `browser_screenshot`, `browser_download` (direct URL), `browser_upload`, `browser_status`, `browser_pause`, `browser_resume`, and `browser_stop`.
