@@ -15,12 +15,13 @@ export class BrowserController {
     this.dataDir = path.resolve(process.env.DATA_DIR || ".runtime");
     this.uploadDir = path.join(this.dataDir, "uploads");
     this.downloadDir = path.join(this.dataDir, "downloads");
-    this.recordAction("Browser starting");
+    this.lastAction = "Browser starting";
     this.lastError = null;
     this.startedAt = null;
     this.paused = false;
     this.stopped = false;
     this.events = [];
+    this.recordAction("Browser starting");
   }
 
   recordAction(action) {
@@ -110,11 +111,11 @@ export class BrowserController {
       this.page = page;
       this.recordAction("New tab opened");
       page.on("framenavigated", (frame) => {
-        if (frame === page.mainFrame()) this.lastAction = "Page navigated";
+        if (frame === page.mainFrame()) this.recordAction("Page navigated");
       });
     });
     this.page.on("framenavigated", (frame) => {
-      if (frame === this.page.mainFrame()) this.lastAction = "Page navigated";
+      if (frame === this.page.mainFrame()) this.recordAction("Page navigated");
     });
     this.startedAt = new Date().toISOString();
     this.recordAction("Browser ready");
