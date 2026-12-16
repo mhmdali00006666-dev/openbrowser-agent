@@ -43,6 +43,20 @@ function runtimeEnvironment() {
   };
 }
 
+async function runtimeIsHealthy(sandbox) {
+  const script = "fetch('http://127.0.0.1:3988/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))";
+  const result = await sandbox.runCommand("node", ["--input-type=module", "-e", script], { timeoutMs: 4000 });
+  return result.exitCode === 0;
+}
+
+async function waitForRuntime(sandbox) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (await runtimeIsHealthy(sandbox)) return;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error("Browser runtime did not become healthy.");
+}
+
 async function startRuntime(sandbox) {
   const command = await sandbox.runCommand({
     cmd: "node",
@@ -55,6 +69,7 @@ async function startRuntime(sandbox) {
   if (command.exitCode !== null && command.exitCode !== undefined && command.exitCode !== 0) {
     throw new Error("Browser runtime failed to start.");
   }
+  await waitForRuntime(sandbox);
 }
 
 async function getRuntimeSandbox() {
@@ -75,12 +90,8 @@ async function getRuntimeSandbox() {
 }
 
 async function checkRuntime(sandbox) {
-  const script = "fetch('http://127.0.0.1:3988/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))";
-  const result = await sandbox.runCommand("node", ["--input-type=module", "-e", script], { timeoutMs: 5000 });
-  if (result.exitCode === 0) return;
+  if (await runtimeIsHealthy(sandbox)) return;
   await startRuntime(sandbox);
-  const retry = await sandbox.runCommand("node", ["--input-type=module", "-e", script], { timeoutMs: 5000 });
-  if (retry.exitCode !== 0) throw new Error("Browser runtime health check failed.");
 }
 
 async function prepareSnapshot(sandbox, runtimeToken) {
