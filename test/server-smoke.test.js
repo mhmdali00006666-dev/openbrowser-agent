@@ -79,24 +79,35 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
       }
     })
   });
-  assert.equal(init.status, 200);
+  assert.equal(init.status, 200, "MCP initialize failed: " + await init.clone().text());
   const initBody = await init.json();
   assert.equal(initBody.jsonrpc, "2.0");
   assert.ok(initBody.result?.protocolVersion);
 
-  await fetch(BASE + "/mcp", {
+  const protocolVersion = initBody.result.protocolVersion;
+  const sessionId = init.headers.get("mcp-session-id");
+  const mcpHeaders = {
+    "content-type": "application/json",
+    "accept": "application/json, text/event-stream",
+    "mcp-protocol-version": protocolVersion,
+    ...(sessionId ? { "mcp-session-id": sessionId } : {})
+  };
+
+  const initialized = await fetch(BASE + "/mcp", {
     method: "POST",
-    headers: { "content-type": "application/json", "accept": "application/json, text/event-stream" },
+    headers: mcpHeaders,
     body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })
   });
+  assert.ok([200, 202].includes(initialized.status), "MCP initialized notification failed: " + await initialized.clone().text());
 
   const toolsResponse = await fetch(BASE + "/mcp", {
     method: "POST",
-    headers: { "content-type": "application/json", "accept": "application/json, text/event-stream" },
+    headers: mcpHeaders,
     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })
   });
-  assert.equal(toolsResponse.status, 200);
-  const toolsBody = await toolsResponse.json();
+  const toolsResponseText = await toolsResponse.text();
+  assert.equal(toolsResponse.status, 200, "MCP tools/list failed: " + toolsResponseText);
+  const toolsBody = JSON.parse(toolsResponseText);
   const toolNames = toolsBody.result?.tools?.map((tool) => tool.name) || [];
   assert.ok(toolNames.includes("browser_navigate"));
   assert.ok(toolNames.includes("browser_screenshot"));
@@ -104,7 +115,7 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
 
   const callResponse = await fetch(BASE + "/mcp", {
     method: "POST",
-    headers: { "content-type": "application/json", "accept": "application/json, text/event-stream" },
+    headers: mcpHeaders,
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 3,
@@ -112,8 +123,9 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
       params: { name: "browser_navigate", arguments: { url: "https://example.com" } }
     })
   });
-  assert.equal(callResponse.status, 200);
-  const callBody = await callResponse.json();
+  const callText = await callResponse.text();
+  assert.equal(callResponse.status, 200, "MCP browser_navigate failed: " + callText);
+  const callBody = JSON.parse(callText);
   assert.notEqual(callBody.result?.isError, true);
   assert.match(JSON.stringify(callBody.result), /example\.com/i);
 });
