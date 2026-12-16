@@ -46,6 +46,19 @@ Tools: `browser_navigate`, `browser_search`, `browser_snapshot`, `browser_click`
 
 Sensitive actions (such as purchase, payment, delete, submit, send, publish, or transfer) require an explicit confirmation flag. Pressing Enter while focus is inside a form also requires confirmation because it may submit the form. The dashboard is for manual supervision; it is not a bypass for a website's security checks.
 
+## One-shot public-page browser (GitHub Actions)
+
+A separate read-only workflow can browse one public page without keeping a Codespace running:
+
+1. Open the repository's **Actions** tab.
+2. Choose **Public Page Browser**, then **Run workflow**.
+3. Enter an ordinary public `http://` or `https://` page URL and choose a text limit.
+4. Open the completed run and download the `openbrowser-public-page-result` artifact. It contains `result.json` and a viewport screenshot; artifacts expire after one day.
+
+This workflow is deliberately limited: it does not sign in, reuse cookies, fill forms, click controls, upload files, or download files from websites. It checks the requested destination and browser requests against the non-public network policy. Do not enter URLs containing passwords, session identifiers, API keys, or private query tokens: workflow inputs and artifacts may be visible to people with repository access. The workflow is manually triggered by repository writers; it does not execute from public issues or pull requests.
+
+The workflow uses GitHub's standard hosted Ubuntu runner in this public repository. GitHub currently states that standard hosted runners in public repositories are free; larger runners are not covered by that rule. This short-lived workflow is not a permanent browser host and does not create a direct ChatGPT connector.
+
 ## Local development
 
 Requires Node.js 22+ and Playwright Chromium.
