@@ -33,7 +33,7 @@ async function safely(handler) {
   try {
     return await handler();
   } catch (error) {
-    browser.lastError = error instanceof Error ? error.message : String(error);
+    browser.recordError(error);
     return errorResult(error);
   }
 }
@@ -167,8 +167,14 @@ function createMcpServer() {
   }, async ({ selector, filename }) => safely(async () => textResult(await browser.uploadFile(selector, filename))));
 
   mcp.registerTool("browser_download", {
-    title: "Download file",
-    description: "Click an element and save its browser download into the private downloads folder. Sensitive actions require explicit confirmation.",
+    title: "Download direct file URL",
+    description: "Navigate to a direct public file URL and save the browser download. Non-public network targets are blocked.",
+    inputSchema: { url: z.string().url() }
+  }, async ({ url }) => safely(async () => textResult(await browser.downloadUrl(url))));
+
+  mcp.registerTool("browser_download_click", {
+    title: "Download from page control",
+    description: "Click a page element and save its browser download. Potentially sensitive controls require explicit human confirmation.",
     inputSchema: { selector: z.string().min(1).max(500), confirmSensitive: z.boolean().optional() }
   }, async ({ selector, confirmSensitive }) => safely(async () => textResult(await browser.download(selector, Boolean(confirmSensitive)))));
 
@@ -184,12 +190,67 @@ function createMcpServer() {
     inputSchema: { milliseconds: z.number().int().min(0).max(10000) }
   }, async ({ milliseconds }) => safely(async () => textResult(await browser.wait(milliseconds))));
 
+  // Compatibility aliases used by the OpenBrowser Agent ChatGPT tool manifest.
+  mcp.registerTool("web_search", {
+    title: "Search public web",
+    description: "Search the public web and return visible search results.",
+    inputSchema: { query: z.string().min(1).max(300) }
+  }, async ({ query }) => safely(async () => {
+    const target = "https://www.google.com/search?q=" + encodeURIComponent(query);
+    await browser.navigate(target);
+    const page = await browser.snapshot(12000);
+    const links = await browser.extractLinks(30);
+    return textResult({ ...page, results: links.links });
+  }));
+
+  mcp.registerTool("browser_open", {
+    title: "Open website",
+    description: "Open an HTTP or HTTPS website in the managed browser.",
+    inputSchema: { url: z.string().url() }
+  }, async ({ url }) => safely(async () => textResult(await browser.navigate(url))));
+
+  mcp.registerTool("browser_type", {
+    title: "Fill page field",
+    description: "Fill a visible page field selected by CSS. Does not submit the form.",
+    inputSchema: { selector: z.string().min(1).max(500), text: z.string().max(10000) }
+  }, async ({ selector, text }) => safely(async () => textResult(await browser.fill(selector, text))));
+
+  mcp.registerTool("browser_press", {
+    title: "Press keyboard key",
+    description: "Press a keyboard key. Enter in a form or activating a sensitive control requires explicit confirmation.",
+    inputSchema: { key: z.string().min(1).max(40), confirmSensitive: z.boolean().optional() }
+  }, async ({ key, confirmSensitive }) => safely(async () => textResult(await browser.pressKey(key, Boolean(confirmSensitive)))));
+
+  mcp.registerTool("browser_upload", {
+    title: "Attach prepared upload",
+    description: "Attach a file already stored in the private uploads folder to a page file input.",
+    inputSchema: { selector: z.string().min(1).max(500), filename: z.string().min(1).max(120) }
+  }, async ({ selector, filename }) => safely(async () => textResult(await browser.uploadFile(selector, filename))));
+
+  mcp.registerTool("browser_pause", {
+    title: "Pause browser",
+    description: "Pause browser tool operations until browser_resume is called.",
+    inputSchema: {}
+  }, async () => safely(async () => textResult(await browser.pause())));
+
+  mcp.registerTool("browser_resume", {
+    title: "Resume browser",
+    description: "Resume a paused browser, or restart it after browser_stop.",
+    inputSchema: {}
+  }, async () => safely(async () => textResult(await browser.resume())));
+
+  mcp.registerTool("browser_stop", {
+    title: "Stop browser",
+    description: "Close the current browser context. A subsequent browser operation starts a fresh context.",
+    inputSchema: {}
+  }, async () => safely(async () => textResult(await browser.stop())));
+
   return mcp;
 }
 
 await browser.start();
 
-const mcpPort = Number(process.env.MCP_PORT || 8765);
+const mcpPort = Number(process.env.MCP_PORT || 3988);
 const mcpHttp = http.createServer(async (req, res) => {
   const requestUrl = new URL(req.url || "/", "http://127.0.0.1");
   if (requestUrl.pathname === "/healthz") return json(res, 200, { ok: true, service: "openbrowser-agent-mcp" });
