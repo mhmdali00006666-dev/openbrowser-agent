@@ -15,6 +15,8 @@ export class BrowserController {
     this.dataDir = path.resolve(process.env.DATA_DIR || ".runtime");
     this.uploadDir = path.join(this.dataDir, "uploads");
     this.downloadDir = path.join(this.dataDir, "downloads");
+    this.stateFile = path.join(this.dataDir, "browser-state.json");
+    this.stateWrite = Promise.resolve();
     this.lastAction = "Browser starting";
     this.lastError = null;
     this.startedAt = null;
@@ -34,6 +36,60 @@ export class BrowserController {
     this.lastError = error instanceof Error ? error.message : String(error);
     this.events.unshift({ at: new Date().toISOString(), type: "error", action: "Browser action failed" });
     if (this.events.length > 25) this.events.length = 25;
+  }
+
+  async persistSessionState() {
+    if (!this.context) return;
+    const pages = this.context.pages().filter((page) => !page.isClosed());
+    const urls = pages.map((page) => page.url()).filter((url) => /^https?:\\/\\//i.test(url));
+    const activeIndex = Math.max(0, pages.indexOf(this.page));
+    const state = { urls, activeIndex, savedAt: new Date().toISOString() };
+    const operation = this.stateWrite.then(async () => {
+      const temporary = this.stateFile + ".tmp";
+      await fs.writeFile(temporary, JSON.stringify(state), { mode: 0o600 });
+      await fs.rename(temporary, this.stateFile);
+    });
+    this.stateWrite = operation.catch((error) => this.recordError(error));
+    await operation;
+  }
+
+  async restoreSessionState() {
+    let state;
+    try {
+      state = JSON.parse(await fs.readFile(this.stateFile, "utf8"));
+    } catch {
+      return;
+    }
+    if (!Array.isArray(state?.urls) || state.urls.length === 0) return;
+
+    const existing = this.context.pages();
+    const restored = [];
+    for (const [index, rawUrl] of state.urls.slice(0, 12).entries()) {
+      if (typeof rawUrl !== "string" || !/^https?:\\/\\//i.test(rawUrl)) continue;
+      const page = existing[index] || await this.context.newPage();
+      try {
+        const safeUrl = await assertSafeHttpUrl(rawUrl);
+        if (page.url() !== safeUrl.href) {
+          await page.goto(safeUrl.href, { waitUntil: "domcontentloaded", timeout: 10000 });
+        }
+        restored.push(page);
+      } catch (error) {
+        this.recordError(error);
+      }
+    }
+    if (restored.length > 0) {
+      this.page = restored[state.activeIndex] || restored[0];
+      await this.persistSessionState();
+    }
+  }
+
+  attachPage(page) {
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) {
+        this.recordAction("Page navigated");
+        void this.persistSessionState().catch(() => {});
+      }
+    });
   }
 
   async pause() {
@@ -107,16 +163,13 @@ export class BrowserController {
     });
 
     this.page = this.context.pages()[0] || await this.context.newPage();
+    this.attachPage(this.page);
     this.context.on("page", (page) => {
       this.page = page;
       this.recordAction("New tab opened");
-      page.on("framenavigated", (frame) => {
-        if (frame === page.mainFrame()) this.recordAction("Page navigated");
-      });
+      this.attachPage(page);
     });
-    this.page.on("framenavigated", (frame) => {
-      if (frame === this.page.mainFrame()) this.recordAction("Page navigated");
-    });
+    await this.restoreSessionState();
     this.startedAt = new Date().toISOString();
     this.recordAction("Browser ready");
     return this.status();
@@ -141,6 +194,7 @@ export class BrowserController {
     await page.waitForTimeout(500);
     this.recordAction("Navigated to " + new URL(page.url()).hostname);
     this.lastError = null;
+    await this.persistSessionState();
     return { url: page.url(), title: await page.title(), status: response?.status() ?? null };
   }
 
@@ -343,6 +397,7 @@ export class BrowserController {
     const page = await this.currentPage();
     await page.goBack({ waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => null);
     this.recordAction("Navigated back");
+    await this.persistSessionState();
     return { url: page.url(), title: await page.title().catch(() => "") };
   }
 
@@ -350,6 +405,7 @@ export class BrowserController {
     const page = await this.currentPage();
     await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
     this.recordAction("Page refreshed");
+    await this.persistSessionState();
     return { url: page.url(), title: await page.title() };
   }
 
@@ -488,7 +544,10 @@ export class BrowserController {
   }
 
   async close() {
-    if (this.context) await this.context.close();
+    if (this.context) {
+      await this.persistSessionState().catch((error) => this.recordError(error));
+      await this.context.close();
+    }
     this.context = null;
     this.page = null;
   }
