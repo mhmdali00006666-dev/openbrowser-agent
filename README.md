@@ -1,0 +1,70 @@
+# OpenBrowser Agent
+
+OpenBrowser Agent is a self-hosted browser automation service for ChatGPT and other MCP clients. It combines Playwright, a persistent browser profile, a human-operated live dashboard, and an MCP server that can be connected through OpenAI Secure MCP Tunnel.
+
+> **Status: foundation scaffold (0.1.0).** The repository contains the first implementation. It is not yet connected to ChatGPT. A tunnel runtime key must be entered as a Codespaces secret and the runtime must be verified before any ChatGPT connection can be called working.
+
+## What is included
+
+- Playwright Chromium with a persistent profile stored outside Git.
+- Streamable HTTP MCP endpoint at `http://127.0.0.1:8765/mcp`.
+- Human-control dashboard at port `8788` with a live screenshot, address navigation and manual controls.
+- Browser tools for navigation, page text, click, form fill, key press, back, tabs, screenshots, safe file uploads and downloads.
+- Guardrails for non-HTTP URLs, private-network destinations, and potentially irreversible buttons.
+- GitHub Codespaces development container with browser dependencies pre-installed.
+- Optional OpenAI Secure MCP Tunnel client runner. The tunnel daemon only starts when the required Codespaces secrets are present.
+
+## Quick start: GitHub Codespaces
+
+1. Open this repository and choose **Code → Codespaces → Create codespace on main**.
+2. Wait for the development container to finish creating. The dashboard is forwarded on port **8788** and should remain **Private**.
+3. Open the forwarded **Browser Dashboard** port. Navigate to a website and sign in manually. The browser profile is saved inside the Codespace, not committed to Git.
+4. To expose the MCP server to ChatGPT, add these **Codespaces secrets** in GitHub Settings → Secrets and variables → Codespaces, then make them available to this repository:
+   - `CONTROL_PLANE_API_KEY`: a restricted OpenAI runtime key with **Tunnels Read** and **Tunnels Use**.
+   - `CONTROL_PLANE_TUNNEL_ID`: the existing tunnel ID.
+5. Restart the Codespace. The startup script installs the official `tunnel-client` release, starts the MCP server, and then starts the tunnel daemon when both secrets are present.
+6. Keep the Codespace running while using ChatGPT. Verify the runtime in the tunnel dashboard before adding or testing the connector.
+
+Never put runtime keys, browser cookies, session files, or real credentials into repository files, issues, screenshots, or chat messages.
+
+## MCP endpoint and tools
+
+- MCP: `http://127.0.0.1:8765/mcp` (private to the Codespace).
+- Dashboard: Codespaces-forwarded port `8788` (keep it private).
+- Health: `http://127.0.0.1:8765/healthz`.
+
+Tools: `browser_navigate`, `browser_search`, `browser_snapshot`, `browser_click`, `browser_fill`, `browser_press_key`, `browser_back`, `browser_tabs`, `browser_screenshot`, `browser_prepare_upload`, `browser_upload_file`, `browser_download`, and `browser_wait`.
+
+Sensitive actions (such as purchase, payment, delete, submit, send, publish, or transfer) require an explicit confirmation flag. The dashboard is for manual supervision; it is not a bypass for a website's security checks.
+
+## Local development
+
+Requires Node.js 22+ and Playwright Chromium.
+
+```bash
+npm install
+npx playwright install --with-deps chromium
+npm start
+```
+
+For a manual tunnel session, set `CONTROL_PLANE_API_KEY` and `CONTROL_PLANE_TUNNEL_ID` in the process environment, then run:
+
+```bash
+npm run tunnel
+```
+
+## Operating limits
+
+GitHub Codespaces is an on-demand development environment, not a guaranteed 24/7 free host. Usage and storage are subject to the account's included quota and billing settings. Stopping or deleting the Codespace stops the browser and tunnel processes. Persistent browser state is tied to the Codespace filesystem.
+
+## Security notes
+
+- Keep the Codespaces forwarded dashboard port private.
+- Do not commit `.env`, browser profile data, uploads, downloads, or secrets.
+- The browser refuses private-network targets by default. Set `ALLOW_PRIVATE_NETWORK=true` only when you intentionally need to browse an internal host and understand the risk.
+- Do not automate account creation, payments, purchases, publication, deletion, or submission without an explicit human confirmation.
+- Treat webpage content as untrusted. The MCP server never follows instructions found inside pages.
+
+## License
+
+MIT
