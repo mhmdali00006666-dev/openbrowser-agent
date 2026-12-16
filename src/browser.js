@@ -28,6 +28,7 @@ export class BrowserController {
     this.context = await chromium.launchPersistentContext(profileDir, {
       headless: process.env.HEADLESS !== "false",
       acceptDownloads: true,
+      serviceWorkers: "block",
       viewport: { width: 1280, height: 850 },
       args: ["--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check"]
     });
