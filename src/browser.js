@@ -367,6 +367,11 @@ export class BrowserController {
     return page.screenshot({ type: "png", fullPage: false, animations: "disabled" });
   }
 
+  async screenshotJpeg() {
+    const page = await this.currentPage();
+    return page.screenshot({ type: "jpeg", quality: 72, fullPage: false, animations: "disabled" });
+  }
+
   async prepareUpload(filename, base64) {
     const name = safeFileName(filename);
     const encoded = String(base64 || "").replace(/^data:[^,]+,/, "");
