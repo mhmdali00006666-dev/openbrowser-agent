@@ -110,6 +110,15 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
   const toolsBody = JSON.parse(toolsResponseText);
   const toolNames = toolsBody.result?.tools?.map((tool) => tool.name) || [];
   assert.ok(toolNames.includes("browser_navigate"));
+  assert.ok(toolNames.includes("browser_open"));
+  assert.ok(toolNames.includes("web_search"));
+  assert.ok(toolNames.includes("browser_type"));
+  assert.ok(toolNames.includes("browser_press"));
+  assert.ok(toolNames.includes("browser_download"));
+  assert.ok(toolNames.includes("browser_upload"));
+  assert.ok(toolNames.includes("browser_pause"));
+  assert.ok(toolNames.includes("browser_resume"));
+  assert.ok(toolNames.includes("browser_stop"));
   assert.ok(toolNames.includes("browser_screenshot"));
   assert.ok(toolNames.includes("browser_upload_file"));
   for (const name of [
@@ -174,4 +183,40 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
 
   const hovered = await callTool(8, "browser_hover", { selector: "body" });
   assert.equal(hovered.hovered, true);
+
+  const aliasOpen = await callTool(9, "browser_open", { url: "https://example.com" });
+  assert.match(aliasOpen.url, /example\\.com/);
+
+  const status = await callTool(10, "browser_status", {});
+  assert.equal(status.ready, true);
+  assert.equal(status.paused, false);
+  assert.ok(Array.isArray(status.recentEvents));
+
+  const paused = await callTool(11, "browser_pause", {});
+  assert.equal(paused.paused, true);
+  const blockedDuringPause = await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: mcpHeaders,
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 12,
+      method: "tools/call",
+      params: { name: "browser_snapshot", arguments: {} }
+    })
+  });
+  const pausedBody = await blockedDuringPause.json();
+  assert.equal(pausedBody.result?.isError, true, "Browser operations must be blocked while paused.");
+
+  const resumed = await callTool(13, "browser_resume", {});
+  assert.equal(resumed.paused, false);
+
+  const pressed = await callTool(14, "browser_press", { key: "Escape" });
+  assert.equal(pressed.pressed, "Escape");
+
+  const stopped = await callTool(15, "browser_stop", {});
+  assert.equal(stopped.stopped, true);
+  const stoppedStatus = await callTool(16, "browser_status", {});
+  assert.equal(stoppedStatus.ready, false);
+  const reopened = await callTool(17, "browser_open", { url: "https://example.com" });
+  assert.match(reopened.url, /example\\.com/);
 });
