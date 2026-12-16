@@ -255,6 +255,7 @@ const mcpHttp = http.createServer(async (req, res) => {
   const requestUrl = new URL(req.url || "/", "http://127.0.0.1");
   if (requestUrl.pathname === "/healthz") return json(res, 200, { ok: true, service: "openbrowser-agent-mcp" });
   if (requestUrl.pathname === "/readyz") return json(res, 200, { ready: true, browser: await browser.status() });
+  if (await handleDashboardRequest(req, res)) return;
   if (requestUrl.pathname !== "/mcp") return json(res, 404, { error: "Not found" });
   if (req.method !== "POST") {
     res.writeHead(405, { allow: "POST" });
@@ -270,7 +271,7 @@ const mcpHttp = http.createServer(async (req, res) => {
     await mcp.connect(transport);
     await transport.handleRequest(req, res);
   } catch (error) {
-    browser.lastError = error instanceof Error ? error.message : String(error);
+    browser.recordError(error);
     if (!res.headersSent) json(res, 500, { error: "MCP request failed" });
     else res.end();
   } finally {
@@ -279,7 +280,7 @@ const mcpHttp = http.createServer(async (req, res) => {
   }
 });
 mcpHttp.listen(mcpPort, "127.0.0.1", () => {
-  process.stdout.write("OpenBrowser Agent MCP listening on 127.0.0.1:" + mcpPort + "/mcp\n");
+  process.stdout.write("OpenBrowser Agent MCP and dashboard listening on 127.0.0.1:" + mcpPort + "\n");
 });
 
 async function readBody(req, limit = 12 * 1024 * 1024) {
@@ -293,8 +294,7 @@ async function readBody(req, limit = 12 * 1024 * 1024) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
 }
 
-const dashboardPort = Number(process.env.DASHBOARD_PORT || 8788);
-const dashboard = http.createServer(async (req, res) => {
+async function handleDashboardRequest(req, res) {
   const requestUrl = new URL(req.url || "/", "http://" + (req.headers.host || "localhost"));
   if (requestUrl.pathname === "/" || requestUrl.pathname === "/dashboard") {
     res.writeHead(200, {
@@ -303,13 +303,45 @@ const dashboard = http.createServer(async (req, res) => {
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer"
     });
-    return res.end(dashboardHtml);
+    res.end(dashboardHtml);
+    return true;
+  }
+  if (requestUrl.pathname === "/live.mjpg" && req.method === "GET") {
+    res.writeHead(200, {
+      "content-type": "multipart/x-mixed-replace; boundary=frame",
+      "cache-control": "no-store, no-cache, must-revalidate",
+      "connection": "keep-alive",
+      "x-accel-buffering": "no"
+    });
+    let generating = false;
+    const sendFrame = async () => {
+      if (generating || res.destroyed) return;
+      generating = true;
+      try {
+        const jpeg = await browser.screenshotJpeg();
+        if (!res.destroyed) {
+          res.write("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + jpeg.length + "\r\n\r\n");
+          res.write(jpeg);
+          res.write("\r\n");
+        }
+      } catch {
+        // A paused or stopped browser produces no frame until it resumes.
+      } finally {
+        generating = false;
+      }
+    };
+    void sendFrame();
+    const interval = setInterval(() => void sendFrame(), 1000);
+    res.on("close", () => clearInterval(interval));
+    return true;
   }
   if (requestUrl.pathname === "/api/status" && req.method === "GET") {
-    return json(res, 200, await browser.status());
+    json(res, 200, await browser.status());
+    return true;
   }
   if (requestUrl.pathname === "/api/files" && req.method === "GET") {
-    return json(res, 200, { files: await browser.listDownloads() });
+    json(res, 200, { files: await browser.listDownloads() });
+    return true;
   }
   if (requestUrl.pathname.startsWith("/downloads/") && req.method === "GET") {
     try {
@@ -318,27 +350,32 @@ const dashboard = http.createServer(async (req, res) => {
       res.writeHead(200, {
         "content-type": "application/octet-stream",
         "content-length": file.bytes.length,
-        "content-disposition": "attachment; filename=\"" + filename.replace(/["\\\\]/g, "_") + "\"",
+        "content-disposition": "attachment; filename=\"" + filename + "\"",
         "x-content-type-options": "nosniff",
         "cache-control": "no-store"
       });
-      return res.end(file.bytes);
+      res.end(file.bytes);
     } catch {
-      return json(res, 404, { error: "Downloaded file not found." });
+      json(res, 404, { error: "Downloaded file not found." });
     }
+    return true;
   }
   if (requestUrl.pathname === "/api/screenshot" && req.method === "GET") {
     try {
       const png = await browser.screenshot();
       res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store", "x-content-type-options": "nosniff" });
-      return res.end(png);
+      res.end(png);
     } catch (error) {
-      return json(res, 503, { error: error.message });
+      json(res, 503, { error: error.message });
     }
+    return true;
   }
   if (requestUrl.pathname.startsWith("/api/") && req.method === "POST") {
     const origin = req.headers.origin;
-    if (origin && new URL(origin).host !== req.headers.host) return json(res, 403, { error: "Cross-origin dashboard requests are blocked." });
+    if (origin && new URL(origin).host !== req.headers.host) {
+      json(res, 403, { error: "Cross-origin dashboard requests are blocked." });
+      return true;
+    }
     try {
       const body = await readBody(req, 12 * 1024 * 1024);
       let result;
@@ -353,15 +390,24 @@ const dashboard = http.createServer(async (req, res) => {
         case "/api/refresh": result = await browser.refresh(); break;
         case "/api/upload": result = await browser.prepareUpload(body.filename, body.base64); break;
         case "/api/upload-attach": result = await browser.uploadFile(body.selector, body.filename); break;
-        default: return json(res, 404, { error: "Unknown dashboard action." });
+        default:
+          json(res, 404, { error: "Unknown dashboard action." });
+          return true;
       }
-      return json(res, 200, { ok: true, result });
+      json(res, 200, { ok: true, result });
     } catch (error) {
-      browser.lastError = error instanceof Error ? error.message : String(error);
-      return json(res, 400, { ok: false, error: browser.lastError });
+      browser.recordError(error);
+      json(res, 400, { ok: false, error: browser.lastError });
     }
+    return true;
   }
-  return json(res, 404, { error: "Not found" });
+  return false;
+}
+
+const dashboardPort = Number(process.env.DASHBOARD_PORT || 8788);
+const dashboard = http.createServer(async (req, res) => {
+  if (await handleDashboardRequest(req, res)) return;
+  json(res, 404, { error: "Not found" });
 });
 
 dashboard.listen(dashboardPort, "0.0.0.0", () => {
