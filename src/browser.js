@@ -190,7 +190,7 @@ export class BrowserController {
   async navigate(rawUrl) {
     const url = await assertSafeHttpUrl(rawUrl);
     const page = await this.currentPage();
-    const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 45000 });
+    const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForTimeout(500);
     this.recordAction("Navigated to " + new URL(page.url()).hostname);
     this.lastError = null;
