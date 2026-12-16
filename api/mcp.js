@@ -5,7 +5,6 @@ const PORT = 3988;
 const WORKDIR = "/vercel/sandbox";
 const SANDBOX_TIMEOUT_MS = 15 * 60 * 1000;
 const MAX_REQUEST_BYTES = 3 * 1024 * 1024;
-const READINESS_ATTEMPTS = 20;
 
 function sendJson(res, status, payload) {
   res.statusCode = status;
@@ -17,40 +16,21 @@ function sendJson(res, status, payload) {
 async function readBody(req) {
   const chunks = [];
   let total = 0;
-
   for await (const chunk of req) {
     total += chunk.length;
     if (total > MAX_REQUEST_BYTES) {
-      const error = new Error("MCP request is too large for the Hobby Function request limit.");
+      const error = new Error("MCP request exceeds the Hobby request limit.");
       error.statusCode = 413;
       throw error;
     }
     chunks.push(chunk);
   }
-
   return Buffer.concat(chunks);
-}
-
-async function runChecked(sandbox, command, args, options = {}) {
-  const result = await sandbox.runCommand({
-    cmd: command,
-    args,
-    cwd: WORKDIR,
-    timeoutMs: options.timeoutMs ?? 45_000,
-    sudo: options.sudo ?? false
-  });
-
-  if (result.exitCode !== 0) {
-    throw new Error(`Sandbox setup command failed: ${command} ${args[0] || ""}`);
-  }
-
-  return result;
 }
 
 function runtimeEnvironment() {
   const runtimeToken = process.env.OPENBROWSER_RUNTIME_TOKEN;
-  if (!runtimeToken) throw new Error("The private browser runtime token is not configured.");
-
+  if (!runtimeToken) throw new Error("Private browser runtime token is missing.");
   return {
     NODE_ENV: "production",
     HEADLESS: "true",
@@ -72,36 +52,14 @@ async function startRuntime(sandbox) {
     detached: true,
     timeoutMs: SANDBOX_TIMEOUT_MS - 30_000
   });
-
   if (command.exitCode !== null && command.exitCode !== undefined && command.exitCode !== 0) {
-    throw new Error("The browser runtime process exited during startup.");
+    throw new Error("Browser runtime failed to start.");
   }
-
-  const healthCheck = "fetch('http://127.0.0.1:3988/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))";
-  for (let attempt = 0; attempt < READINESS_ATTEMPTS; attempt += 1) {
-    const result = await sandbox.runCommand("node", ["--input-type=module", "-e", healthCheck], { timeoutMs: 4_000 });
-    if (result.exitCode === 0) return;
-    await new Promise((resolve) => setTimeout(resolve, 400));
-  }
-
-  throw new Error("The browser runtime did not become ready inside the sandbox.");
-}
-
-async function provisionSandbox(sandbox) {
-  await runChecked(sandbox, "npm", ["install", "--no-audit", "--no-fund"], { timeoutMs: 45_000 });
-  await runChecked(
-    sandbox,
-    "npx",
-    ["playwright", "install", "--with-deps", "chromium"],
-    { sudo: true, timeoutMs: 45_000 }
-  );
-  await startRuntime(sandbox);
 }
 
 async function getRuntimeSandbox() {
   const repository = process.env.OPENBROWSER_RUNTIME_REPOSITORY || "https://github.com/mhmdali00006666-dev/openbrowser-agent";
   const revision = process.env.OPENBROWSER_RUNTIME_REF || "main";
-
   return Sandbox.getOrCreate({
     name: process.env.OPENBROWSER_SANDBOX_NAME || "openbrowser-agent-runtime",
     image: "vercel/sandbox/universal:latest",
@@ -112,16 +70,26 @@ async function getRuntimeSandbox() {
     snapshotExpiration: 0,
     keepLastSnapshots: { count: 1, deleteEvicted: true },
     resources: { vcpus: 1 },
-    onCreate: provisionSandbox,
     onResume: startRuntime
   });
 }
 
-async function ensureRuntimeReady(sandbox) {
-  const healthCheck = "fetch('http://127.0.0.1:3988/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))";
-  const result = await sandbox.runCommand("node", ["--input-type=module", "-e", healthCheck], { timeoutMs: 4_000 });
+async function checkRuntime(sandbox) {
+  const script = "fetch('http://127.0.0.1:3988/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))";
+  const result = await sandbox.runCommand("node", ["--input-type=module", "-e", script], { timeoutMs: 5000 });
   if (result.exitCode === 0) return;
   await startRuntime(sandbox);
+  const retry = await sandbox.runCommand("node", ["--input-type=module", "-e", script], { timeoutMs: 5000 });
+  if (retry.exitCode !== 0) throw new Error("Browser runtime health check failed.");
+}
+
+async function prepareSnapshot(sandbox, runtimeToken) {
+  const url = new URL("/internal/prepare-snapshot", sandbox.domain(PORT));
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${runtimeToken}` }
+  });
+  if (!response.ok) throw new Error("Browser session could not be prepared for snapshot.");
 }
 
 export default async function handler(req, res) {
@@ -130,7 +98,6 @@ export default async function handler(req, res) {
     res.setHeader("allow", "POST, OPTIONS");
     return res.end();
   }
-
   if (req.method !== "POST") {
     res.statusCode = 405;
     res.setHeader("allow", "POST, OPTIONS");
@@ -139,13 +106,8 @@ export default async function handler(req, res) {
 
   const externalToken = process.env.OPENBROWSER_MCP_TOKEN;
   const runtimeToken = process.env.OPENBROWSER_RUNTIME_TOKEN;
-  if (!externalToken || !runtimeToken) {
-    return sendJson(res, 503, { error: "OpenBrowser MCP is not configured." });
-  }
-
-  if (!hasValidBearerToken(req.headers.authorization, externalToken)) {
-    return sendJson(res, 401, { error: "Unauthorized." });
-  }
+  if (!externalToken || !runtimeToken) return sendJson(res, 503, { error: "OpenBrowser MCP is not configured." });
+  if (!hasValidBearerToken(req.headers.authorization, externalToken)) return sendJson(res, 401, { error: "Unauthorized." });
 
   let body;
   try {
@@ -154,29 +116,51 @@ export default async function handler(req, res) {
     return sendJson(res, error.statusCode || 400, { error: error.message });
   }
 
-  try {
-    const sandbox = await getRuntimeSandbox();
-    await ensureRuntimeReady(sandbox);
+  let sandbox;
+  let upstreamStatus = 502;
+  let responseHeaders = {};
+  let responseBody;
+  let upstreamError = null;
 
+  try {
+    sandbox = await getRuntimeSandbox();
+    await checkRuntime(sandbox);
     const endpoint = new URL("/mcp", sandbox.domain(PORT));
     const upstream = await fetch(endpoint, {
       method: "POST",
       headers: {
-        "authorization": `Bearer ${runtimeToken}`,
+        authorization: `Bearer ${runtimeToken}`,
         "content-type": req.headers["content-type"] || "application/json",
-        "accept": req.headers.accept || "application/json, text/event-stream"
+        accept: req.headers.accept || "application/json, text/event-stream"
       },
       body
     });
-
-    res.statusCode = upstream.status;
-    for (const header of ["content-type", "cache-control", "mcp-session-id", "last-event-id"]) {
-      const value = upstream.headers.get(header);
-      if (value) res.setHeader(header, value);
+    upstreamStatus = upstream.status;
+    responseBody = Buffer.from(await upstream.arrayBuffer());
+    for (const name of ["content-type", "mcp-session-id", "last-event-id"]) {
+      const value = upstream.headers.get(name);
+      if (value) responseHeaders[name] = value;
     }
-    res.setHeader("cache-control", "no-store");
-    res.end(Buffer.from(await upstream.arrayBuffer()));
   } catch {
-    sendJson(res, 502, { error: "The private browser runtime is temporarily unavailable. Retry the MCP request." });
+    upstreamError = true;
+  } finally {
+    if (sandbox) {
+      try {
+        await prepareSnapshot(sandbox, runtimeToken);
+      } catch {
+        // Preserve the browser response; the session timeout remains a final cleanup.
+      }
+      try {
+        await sandbox.stop();
+      } catch {
+        // The platform enforces the configured maximum session lifetime.
+      }
+    }
   }
+
+  if (upstreamError || !responseBody) return sendJson(res, 502, { error: "The private browser runtime is unavailable. Retry the MCP request." });
+  res.statusCode = upstreamStatus;
+  for (const [name, value] of Object.entries(responseHeaders)) res.setHeader(name, value);
+  res.setHeader("cache-control", "no-store");
+  res.end(responseBody);
 }
