@@ -118,7 +118,7 @@ export class BrowserController {
       }
       if (!["http:", "https:"].includes(new URL(url).protocol)) return null;
       return {
-        text: (element.innerText || element.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 240),
+        text: (element.innerText || element.textContent || "").trim().replace(/\s+/g, " ").slice(0, 240),
         url,
         title: (element.getAttribute("title") || "").slice(0, 160),
         ariaLabel: (element.getAttribute("aria-label") || "").slice(0, 160)
@@ -145,7 +145,7 @@ export class BrowserController {
       const tag = el.tagName.toLowerCase();
       return {
         tag,
-        text: (el.innerText || el.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 500),
+        text: (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 500),
         id: el.id || "",
         className: typeof el.className === "string" ? el.className.slice(0, 300) : "",
         role: el.getAttribute("role") || "",
