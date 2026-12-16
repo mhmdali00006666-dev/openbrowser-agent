@@ -62,7 +62,7 @@ GitHub Codespaces is an on-demand development environment, not a guaranteed 24/7
 
 - Keep the Codespaces forwarded dashboard port private.
 - Do not commit `.env`, browser profile data, uploads, downloads, or secrets.
-- The browser blocks private and non-public IP ranges by default, checks DNS answers for every HTTP request, and disables Service Workers so page requests remain visible to Playwright routing. These checks reduce exposure but are not a substitute for network-level isolation.
+- The browser blocks private and non-public IP ranges by default, checks DNS answers for every HTTP request and WebSocket connection, and disables Service Workers so page requests remain visible to Playwright routing. These checks reduce exposure but are not a substitute for network-level isolation.
 - Set `ALLOW_PRIVATE_NETWORK=true` only when you intentionally need to browse an internal host and understand the risk.
 - Do not automate account creation, payments, purchases, publication, deletion, or submission without an explicit human confirmation.
 - Treat webpage content as untrusted. The MCP server never follows instructions found inside pages.
