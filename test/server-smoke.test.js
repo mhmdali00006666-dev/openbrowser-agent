@@ -1,0 +1,119 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+const MCP_PORT = 18765;
+const DASHBOARD_PORT = 18788;
+const BASE = "http://127.0.0.1:" + MCP_PORT;
+const DASHBOARD = "http://127.0.0.1:" + DASHBOARD_PORT;
+
+async function waitForServer(child, timeoutMs = 30000) {
+  const start = Date.now();
+  let lastError;
+  while (Date.now() - start < timeoutMs) {
+    if (child.exitCode !== null) throw new Error("Server exited early with code " + child.exitCode);
+    try {
+      const response = await fetch(BASE + "/healthz");
+      if (response.ok) return;
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("Server did not become healthy: " + (lastError?.message || "timeout"));
+}
+
+test("server starts, serves dashboard, and exposes working MCP tools", { timeout: 90000 }, async (t) => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "openbrowser-smoke-"));
+  const child = spawn(process.execPath, ["src/server.js"], {
+    cwd: process.cwd(),
+    stdio: "ignore",
+    env: {
+      ...process.env,
+      MCP_PORT: String(MCP_PORT),
+      DASHBOARD_PORT: String(DASHBOARD_PORT),
+      DATA_DIR: dataDir,
+      HEADLESS: "true"
+    }
+  });
+
+  t.after(async () => {
+    if (child.exitCode === null) child.kill("SIGTERM");
+    await new Promise((resolve) => {
+      if (child.exitCode !== null) return resolve();
+      const timeout = setTimeout(resolve, 3000);
+      child.once("exit", () => { clearTimeout(timeout); resolve(); });
+    });
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+
+  await waitForServer(child);
+
+  const health = await (await fetch(BASE + "/readyz")).json();
+  assert.equal(health.ready, true);
+  assert.equal(health.browser.ready, true);
+
+  const dashboard = await fetch(DASHBOARD + "/");
+  assert.equal(dashboard.status, 200);
+  assert.match(await dashboard.text(), /OpenBrowser Agent/);
+
+  const screenshot = await fetch(DASHBOARD + "/api/screenshot");
+  assert.equal(screenshot.status, 200);
+  const screenshotBytes = Buffer.from(await screenshot.arrayBuffer());
+  assert.deepEqual([...screenshotBytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+
+  const init = await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", "accept": "application/json, text/event-stream" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "openbrowser-smoke-test", version: "1.0.0" }
+      }
+    })
+  });
+  assert.equal(init.status, 200);
+  const initBody = await init.json();
+  assert.equal(initBody.jsonrpc, "2.0");
+  assert.ok(initBody.result?.protocolVersion);
+
+  await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", "accept": "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })
+  });
+
+  const toolsResponse = await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", "accept": "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })
+  });
+  assert.equal(toolsResponse.status, 200);
+  const toolsBody = await toolsResponse.json();
+  const toolNames = toolsBody.result?.tools?.map((tool) => tool.name) || [];
+  assert.ok(toolNames.includes("browser_navigate"));
+  assert.ok(toolNames.includes("browser_screenshot"));
+  assert.ok(toolNames.includes("browser_upload_file"));
+
+  const callResponse = await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", "accept": "application/json, text/event-stream" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "browser_navigate", arguments: { url: "https://example.com" } }
+    })
+  });
+  assert.equal(callResponse.status, 200);
+  const callBody = await callResponse.json();
+  assert.notEqual(callBody.result?.isError, true);
+  assert.match(JSON.stringify(callBody.result), /example\.com/i);
+});
