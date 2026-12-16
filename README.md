@@ -15,6 +15,14 @@ OpenBrowser Agent is a self-hosted browser automation service for ChatGPT and ot
 - GitHub Codespaces development container with browser dependencies pre-installed.
 - Optional OpenAI Secure MCP Tunnel client runner. The tunnel daemon only starts when the required Codespaces secrets are present.
 
+## ChatGPT account compatibility
+
+**Checked on December 16, 2026:** OpenAI's current documentation limits direct custom remote MCP server connections in ChatGPT to Business and Enterprise/Edu workspaces. ChatGPT Sites, which can host MCP tools as a plugin, is available on Plus/Pro and Business/Enterprise plans, not Free. A Free ChatGPT account therefore cannot currently connect to this remote MCP tunnel directly from the ChatGPT mobile app or web interface. The browser service remains usable by other compatible MCP clients.
+
+Check the current OpenAI requirements before provisioning a Codespace solely for ChatGPT integration:
+- [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+- [Creating and using ChatGPT Sites](https://help.openai.com/en/articles/20001339-creating-and-using-chatgpt-sites)
+
 ## Quick start: GitHub Codespaces
 
 1. Open this repository and choose **Code → Codespaces → Create codespace on main**.
