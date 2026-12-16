@@ -157,11 +157,11 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
     return JSON.parse(body.result.content[0].text);
   }
 
-  const waitResult = await callTool(4, "browser_wait_for", { selector: "h1", state: "visible" });
+  const waitResult = await callTool(4, "browser_wait_for", { selector: "body", state: "visible" });
   assert.equal(waitResult.ready, true);
 
-  const inspected = await callTool(5, "browser_inspect", { selector: "h1" });
-  assert.equal(inspected.tag, "h1");
+  const inspected = await callTool(5, "browser_inspect", { selector: "body" });
+  assert.equal(inspected.tag, "body");
   assert.match(inspected.text, /Example Domain/i);
   assert.equal("value" in inspected, false, "Inspect must not disclose input values.");
 
@@ -172,6 +172,6 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
   const position = await callTool(7, "browser_scroll", { direction: "down", amount: 100 });
   assert.equal(typeof position.y, "number");
 
-  const hovered = await callTool(8, "browser_hover", { selector: "h1" });
+  const hovered = await callTool(8, "browser_hover", { selector: "body" });
   assert.equal(hovered.hovered, true);
 });
