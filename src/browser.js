@@ -41,7 +41,7 @@ export class BrowserController {
   async persistSessionState() {
     if (!this.context) return;
     const pages = this.context.pages().filter((page) => !page.isClosed());
-    const urls = pages.map((page) => page.url()).filter((url) => /^https?:\\/\\//i.test(url));
+    const urls = pages.map((page) => page.url()).filter((url) => /^https?:\/\//i.test(url));
     const activeIndex = Math.max(0, pages.indexOf(this.page));
     const state = { urls, activeIndex, savedAt: new Date().toISOString() };
     const operation = this.stateWrite.then(async () => {
@@ -65,7 +65,7 @@ export class BrowserController {
     const existing = this.context.pages();
     const restored = [];
     for (const [index, rawUrl] of state.urls.slice(0, 12).entries()) {
-      if (typeof rawUrl !== "string" || !/^https?:\\/\\//i.test(rawUrl)) continue;
+      if (typeof rawUrl !== "string" || !/^https?:\/\//i.test(rawUrl)) continue;
       const page = existing[index] || await this.context.newPage();
       try {
         const safeUrl = await assertSafeHttpUrl(rawUrl);
