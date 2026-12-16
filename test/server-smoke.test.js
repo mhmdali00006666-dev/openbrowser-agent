@@ -153,7 +153,7 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
     const responseText = await response.text();
     assert.equal(response.status, 200, name + " failed: " + responseText);
     const body = JSON.parse(responseText);
-    assert.notEqual(body.result?.isError, true, name + " returned an MCP tool error.");
+    assert.notEqual(body.result?.isError, true, name + " returned an MCP tool error: " + (body.result?.content?.[0]?.text || responseText));
     return JSON.parse(body.result.content[0].text);
   }
 
