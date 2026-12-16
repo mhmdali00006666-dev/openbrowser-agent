@@ -10,7 +10,8 @@ OpenBrowser Agent is a self-hosted browser automation service for ChatGPT and ot
 - Streamable HTTP MCP endpoint at `http://127.0.0.1:8765/mcp`.
 - Human-control dashboard at port `8788` with a live screenshot, address navigation and manual controls.
 - Browser tools for navigation, page text, click, form fill, key press, back, tabs, screenshots, safe file uploads and downloads.
-- Guardrails for non-HTTP URLs, private-network destinations, and potentially irreversible buttons.
+- Guardrails for non-HTTP URLs, non-public IP destinations, DNS results, and potentially irreversible page actions.
+- Enter inside a form and activation keys on sensitive controls require explicit confirmation.
 - GitHub Codespaces development container with browser dependencies pre-installed.
 - Optional OpenAI Secure MCP Tunnel client runner. The tunnel daemon only starts when the required Codespaces secrets are present.
 
@@ -31,11 +32,11 @@ Never put runtime keys, browser cookies, session files, or real credentials into
 
 - MCP: `http://127.0.0.1:8765/mcp` (private to the Codespace).
 - Dashboard: Codespaces-forwarded port `8788` (keep it private).
-- Health: `http://127.0.0.1:8765/healthz`.
+- Health: `http://127.0.0.1:8765/healthz`; readiness: `http://127.0.0.1:8765/readyz`.
 
 Tools: `browser_navigate`, `browser_search`, `browser_snapshot`, `browser_click`, `browser_fill`, `browser_press_key`, `browser_back`, `browser_tabs`, `browser_screenshot`, `browser_prepare_upload`, `browser_upload_file`, `browser_download`, and `browser_wait`.
 
-Sensitive actions (such as purchase, payment, delete, submit, send, publish, or transfer) require an explicit confirmation flag. The dashboard is for manual supervision; it is not a bypass for a website's security checks.
+Sensitive actions (such as purchase, payment, delete, submit, send, publish, or transfer) require an explicit confirmation flag. Pressing Enter while focus is inside a form also requires confirmation because it may submit the form. The dashboard is for manual supervision; it is not a bypass for a website's security checks.
 
 ## Local development
 
@@ -61,7 +62,8 @@ GitHub Codespaces is an on-demand development environment, not a guaranteed 24/7
 
 - Keep the Codespaces forwarded dashboard port private.
 - Do not commit `.env`, browser profile data, uploads, downloads, or secrets.
-- The browser refuses private-network targets by default. Set `ALLOW_PRIVATE_NETWORK=true` only when you intentionally need to browse an internal host and understand the risk.
+- The browser blocks private and non-public IP ranges by default and checks DNS answers for every HTTP request. These checks reduce exposure but are not a substitute for network-level isolation.
+- Set `ALLOW_PRIVATE_NETWORK=true` only when you intentionally need to browse an internal host and understand the risk.
 - Do not automate account creation, payments, purchases, publication, deletion, or submission without an explicit human confirmation.
 - Treat webpage content as untrusted. The MCP server never follows instructions found inside pages.
 
