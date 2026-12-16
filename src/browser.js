@@ -1,7 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright";
-import { assertSafeHttpUrl, isSensitiveAction, safeFileName } from "./security.js";
+import {
+  assertSafeHttpUrl,
+  isSensitiveAction,
+  requiresSensitiveKeyConfirmation,
+  safeFileName
+} from "./security.js";
 
 export class BrowserController {
   constructor() {
@@ -13,7 +18,6 @@ export class BrowserController {
     this.lastAction = "Browser starting";
     this.lastError = null;
     this.startedAt = null;
-    this.hostChecks = new Map();
   }
 
   async start() {
@@ -29,15 +33,13 @@ export class BrowserController {
     });
     this.context.setDefaultTimeout(12000);
 
-    // Enforce the destination policy for every HTTP request, including redirects and subresources.
+    // Re-check DNS for every HTTP request, including redirects and subresources.
+    // This reduces DNS-rebinding exposure; it is not a substitute for network isolation.
     await this.context.route("**/*", async (route) => {
       const requestUrl = route.request().url();
       if (/^(about:|data:|blob:)/i.test(requestUrl)) return route.continue();
       try {
-        const parsed = new URL(requestUrl);
-        const expiresAt = this.hostChecks.get(parsed.hostname) || 0;
-        await assertSafeHttpUrl(requestUrl, { resolveDns: expiresAt < Date.now() });
-        this.hostChecks.set(parsed.hostname, Date.now() + 10000);
+        await assertSafeHttpUrl(requestUrl, { resolveDns: true });
         await route.continue();
       } catch (error) {
         this.lastError = error instanceof Error ? error.message : String(error);
@@ -114,8 +116,28 @@ export class BrowserController {
     return { filled: true, selector };
   }
 
-  async pressKey(key) {
+  async pressKey(key, confirmed = false) {
     const page = await this.currentPage();
+    const normalized = String(key).trim().toLowerCase();
+    if (normalized === "enter" || normalized === "space") {
+      const meta = await page.evaluate(() => {
+        const element = document.activeElement;
+        const form = element?.form || element?.closest?.("form") || null;
+        return {
+          inForm: Boolean(form),
+          text: (element?.innerText || element?.textContent || "").trim().slice(0, 180),
+          label: element?.getAttribute?.("aria-label") || "",
+          title: element?.getAttribute?.("title") || "",
+          type: element?.getAttribute?.("type") || "",
+          name: element?.getAttribute?.("name") || "",
+          value: element && "value" in element ? String(element.value).slice(0, 180) : "",
+          href: element?.getAttribute?.("href") || ""
+        };
+      });
+      if (requiresSensitiveKeyConfirmation(key, meta) && !confirmed) {
+        throw new Error("This key may submit a form or activate a sensitive control. Repeat with confirmSensitive=true only after human approval.");
+      }
+    }
     await page.keyboard.press(key);
     this.lastAction = "Pressed a keyboard key";
     return { pressed: key };
