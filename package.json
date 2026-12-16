@@ -1,19 +1,20 @@
 {
   "name": "openbrowser-agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Self-hosted Playwright browser automation with MCP and a human-supervised dashboard.",
-  "engines": { "node": ">=22" },
+  "description": "ChatGPT browser automation through a secured Vercel MCP gateway and on-demand persistent Playwright Sandbox.",
+  "engines": { "node": ">=22.19.0" },
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test",
-    "check": "node --check src/server.js && node --check src/browser.js && node --check src/security.js && node --check scripts/public-browser-task.mjs && node --check test/security.test.js",
+    "check": "node --check api/mcp.js && node --check src/runtime-auth.js && node --check src/server.js && node --check src/browser.js && node --check src/security.js && node --check scripts/public-browser-task.mjs && node --check test/security.test.js && node --check test/runtime-auth.test.js",
     "tunnel": "bash scripts/run-tunnel.sh",
     "codespace:start": "bash scripts/codespace-start.sh"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@vercel/sandbox": "5.3.1",
     "playwright": "1.66.0",
     "zod": "4.6.7"
   }

@@ -7,10 +7,16 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { BrowserController } from "./browser.js";
 import { safeFileName } from "./security.js";
+import { hasValidBearerToken } from "./runtime-auth.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dashboardHtml = await fs.readFile(path.join(root, "dashboard.html"), "utf8");
 const browser = new BrowserController();
+
+function isRuntimeAuthorized(req) {
+  const token = process.env.OPENBROWSER_RUNTIME_TOKEN;
+  return !token || hasValidBearerToken(req.headers.authorization, token);
+}
 
 function json(res, status, data) {
   res.writeHead(status, {
@@ -29,9 +35,13 @@ function errorResult(error) {
   return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] };
 }
 
+let browserOperationQueue = Promise.resolve();
+
 async function safely(handler) {
+  const operation = browserOperationQueue.then(handler, handler);
+  browserOperationQueue = operation.then(() => undefined, () => undefined);
   try {
-    return await handler();
+    return await operation;
   } catch (error) {
     browser.recordError(error);
     return errorResult(error);
@@ -157,7 +167,7 @@ function createMcpServer() {
   mcp.registerTool("browser_prepare_upload", {
     title: "Prepare upload file",
     description: "Save a user-provided file in the isolated uploads folder. The file is not attached to a website until browser_upload_file is called.",
-    inputSchema: { filename: z.string().min(1).max(120), base64: z.string().min(1).max(11000000) }
+    inputSchema: { filename: z.string().min(1).max(120), base64: z.string().min(1).max(3800000) }
   }, async ({ filename, base64 }) => safely(async () => textResult(await browser.prepareUpload(filename, base64))));
 
   mcp.registerTool("browser_upload_file", {
@@ -254,6 +264,16 @@ const mcpPort = Number(process.env.MCP_PORT || 3988);
 const mcpHttp = http.createServer(async (req, res) => {
   const requestUrl = new URL(req.url || "/", "http://127.0.0.1");
   if (requestUrl.pathname === "/healthz") return json(res, 200, { ok: true, service: "openbrowser-agent-mcp" });
+  if (!isRuntimeAuthorized(req)) return json(res, 401, { error: "Unauthorized." });
+  if (requestUrl.pathname === "/internal/prepare-snapshot" && req.method === "POST") {
+    try {
+      await browser.close();
+      return json(res, 200, { ok: true, browserClosed: true, statePersisted: true });
+    } catch (error) {
+      browser.recordError(error);
+      return json(res, 500, { ok: false, error: "Could not persist browser state." });
+    }
+  }
   if (requestUrl.pathname === "/readyz") return json(res, 200, { ready: true, browser: await browser.status() });
   if (await handleDashboardRequest(req, res)) return;
   if (requestUrl.pathname !== "/mcp") return json(res, 404, { error: "Not found" });
@@ -279,7 +299,7 @@ const mcpHttp = http.createServer(async (req, res) => {
     await mcp.close().catch(() => {});
   }
 });
-mcpHttp.listen(mcpPort, "127.0.0.1", () => {
+mcpHttp.listen(mcpPort, process.env.MCP_HOST || "127.0.0.1", () => {
   process.stdout.write("OpenBrowser Agent MCP and dashboard listening on 127.0.0.1:" + mcpPort + "\n");
 });
 
@@ -408,11 +428,12 @@ async function handleDashboardRequest(req, res) {
 
 const dashboardPort = Number(process.env.DASHBOARD_PORT || 8788);
 const dashboard = http.createServer(async (req, res) => {
+  if (!isRuntimeAuthorized(req)) return json(res, 401, { error: "Unauthorized." });
   if (await handleDashboardRequest(req, res)) return;
   json(res, 404, { error: "Not found" });
 });
 
-dashboard.listen(dashboardPort, "0.0.0.0", () => {
+dashboard.listen(dashboardPort, process.env.DASHBOARD_HOST || "0.0.0.0", () => {
   process.stdout.write("OpenBrowser dashboard listening on port " + dashboardPort + " (keep forwarded port private)\n");
 });
 
