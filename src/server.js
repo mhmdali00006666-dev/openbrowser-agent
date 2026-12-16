@@ -318,6 +318,8 @@ async function handleDashboardRequest(req, res) {
       if (generating || res.destroyed) return;
       generating = true;
       try {
+        const status = await browser.status();
+        if (status.stopped) return;
         const jpeg = await browser.screenshotJpeg();
         if (!res.destroyed) {
           res.write("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + jpeg.length + "\r\n\r\n");
