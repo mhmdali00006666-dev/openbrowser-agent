@@ -105,6 +105,120 @@ export class BrowserController {
     return { url: page.url(), title, text: text.slice(0, maxChars), truncated: text.length > maxChars };
   }
 
+  async extractLinks(maxLinks = 80) {
+    const page = await this.currentPage();
+    const limit = Math.max(1, Math.min(Number(maxLinks) || 80, 200));
+    const links = await page.locator("a[href]").evaluateAll((elements) => elements.map((element) => {
+      const rawHref = element.getAttribute("href") || "";
+      let url = "";
+      try {
+        url = new URL(rawHref, document.baseURI).href;
+      } catch {
+        return null;
+      }
+      if (!["http:", "https:"].includes(new URL(url).protocol)) return null;
+      return {
+        text: (element.innerText || element.textContent || "").trim().replace(/\s+/g, " ").slice(0, 240),
+        url,
+        title: (element.getAttribute("title") || "").slice(0, 160),
+        ariaLabel: (element.getAttribute("aria-label") || "").slice(0, 160)
+      };
+    }));
+    const unique = [];
+    const seen = new Set();
+    for (const link of links) {
+      if (!link || seen.has(link.url)) continue;
+      seen.add(link.url);
+      unique.push(link);
+      if (unique.length >= limit) break;
+    }
+    this.lastAction = "Extracted page links";
+    return { url: page.url(), count: unique.length, links: unique };
+  }
+
+  async inspect(selector) {
+    const page = await this.currentPage();
+    const locator = page.locator(selector).first();
+    await locator.waitFor({ state: "attached" });
+    const element = await locator.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const tag = el.tagName.toLowerCase();
+      return {
+        tag,
+        text: (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 500),
+        id: el.id || "",
+        className: typeof el.className === "string" ? el.className.slice(0, 300) : "",
+        role: el.getAttribute("role") || "",
+        ariaLabel: el.getAttribute("aria-label") || "",
+        placeholder: el.getAttribute("placeholder") || "",
+        title: el.getAttribute("title") || "",
+        type: el.getAttribute("type") || "",
+        name: el.getAttribute("name") || "",
+        href: el.getAttribute("href") || "",
+        disabled: "disabled" in el ? Boolean(el.disabled) : false,
+        checked: "checked" in el ? Boolean(el.checked) : null,
+        visible: Boolean(rect.width && rect.height && getComputedStyle(el).visibility !== "hidden"),
+        bounds: {
+          x: Math.round(rect.x),
+          y: Math.round(rect.y),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height)
+        }
+      };
+    });
+    this.lastAction = "Inspected page element";
+    return element;
+  }
+
+  async scroll(direction = "down", amount = 650) {
+    const page = await this.currentPage();
+    const distance = Math.max(0, Math.min(Number(amount) || 650, 2000));
+    const vector = {
+      down: [0, distance],
+      up: [0, -distance],
+      right: [distance, 0],
+      left: [-distance, 0]
+    }[String(direction).toLowerCase()];
+    if (!vector) throw new Error("Direction must be up, down, left, or right.");
+    const position = await page.evaluate(([x, y]) => {
+      window.scrollBy({ left: x, top: y, behavior: "instant" });
+      return {
+        x: Math.round(window.scrollX),
+        y: Math.round(window.scrollY),
+        viewportHeight: window.innerHeight,
+        documentHeight: document.documentElement.scrollHeight,
+        viewportWidth: window.innerWidth,
+        documentWidth: document.documentElement.scrollWidth
+      };
+    }, vector);
+    this.lastAction = "Scrolled page " + String(direction).toLowerCase();
+    return position;
+  }
+
+  async waitForSelector(selector, state = "visible", timeout = 10000) {
+    const page = await this.currentPage();
+    const allowedStates = ["attached", "detached", "visible", "hidden"];
+    if (!allowedStates.includes(state)) throw new Error("Unsupported selector wait state.");
+    const boundedTimeout = Math.max(100, Math.min(Number(timeout) || 10000, 15000));
+    await page.locator(selector).first().waitFor({ state, timeout: boundedTimeout });
+    this.lastAction = "Waited for selector state: " + state;
+    return { selector, state, ready: true };
+  }
+
+  async hover(selector) {
+    const page = await this.currentPage();
+    await page.locator(selector).first().hover();
+    this.lastAction = "Hovered page element";
+    return { hovered: true, selector };
+  }
+
+  async selectOption(selector, value) {
+    const page = await this.currentPage();
+    const selected = await page.locator(selector).first().selectOption(String(value));
+    this.lastAction = "Selected an option";
+    return { selected: Array.isArray(selected) ? selected : [selected], selector };
+  }
+
   async click(selector, confirmed = false) {
     const page = await this.currentPage();
     const locator = page.locator(selector).first();

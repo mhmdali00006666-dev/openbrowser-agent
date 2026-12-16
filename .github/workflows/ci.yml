@@ -20,9 +20,46 @@ jobs:
           node-version: 24
       - name: Install dependencies
         run: npm install
+      - name: Report dependency advisories
+        shell: bash
+        run: |
+          npm audit --json > audit-report.json || true
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const report = JSON.parse(fs.readFileSync("audit-report.json", "utf8"));
+            const items = Object.entries(report.vulnerabilities || {});
+            if (items.length === 0) {
+              console.log("npm audit: no known vulnerabilities.");
+            } else {
+              for (const [name, item] of items) {
+                const advisories = (item.via || []).map((entry) =>
+                  typeof entry === "string" ? entry : `${entry.title || "Advisory"} (${entry.url || "no URL"})`
+                ).join("; ");
+                console.log(`${name} | ${item.severity} | range=${item.range} | fix=${JSON.stringify(item.fixAvailable)} | ${advisories}`);
+              }
+            }
+          '
       - name: Check JavaScript syntax
         run: npm run check
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run tests
         run: npm test
+      - name: Smoke test the public-page browser runner
+        env:
+          TASK_URL: https://example.com
+          TASK_MAX_CHARS: "5000"
+          ARTIFACT_DIR: .test-artifacts
+        run: |
+          node scripts/public-browser-task.mjs
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import fs from "node:fs/promises";
+            const result = JSON.parse(await fs.readFile(".test-artifacts/result.json", "utf8"));
+            assert.equal(result.ok, true);
+            assert.equal(typeof result.title, "string");
+            assert.ok(result.text.length > 20, "Expected extracted page text.");
+            const png = await fs.readFile(".test-artifacts/screenshot.png");
+            assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+            console.log("Public-page smoke test passed: title, extracted text, and PNG screenshot verified.");
+          '

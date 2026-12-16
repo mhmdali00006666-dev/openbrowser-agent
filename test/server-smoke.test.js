@@ -112,6 +112,16 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
   assert.ok(toolNames.includes("browser_navigate"));
   assert.ok(toolNames.includes("browser_screenshot"));
   assert.ok(toolNames.includes("browser_upload_file"));
+  for (const name of [
+    "browser_extract_links",
+    "browser_inspect",
+    "browser_scroll",
+    "browser_wait_for",
+    "browser_hover",
+    "browser_select_option"
+  ]) {
+    assert.ok(toolNames.includes(name), "Missing MCP tool: " + name);
+  }
 
   const callResponse = await fetch(BASE + "/mcp", {
     method: "POST",
@@ -128,4 +138,40 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
   const callBody = JSON.parse(callText);
   assert.notEqual(callBody.result?.isError, true);
   assert.match(JSON.stringify(callBody.result), /example\.com/i);
+
+  async function callTool(id, name, args) {
+    const response = await fetch(BASE + "/mcp", {
+      method: "POST",
+      headers: mcpHeaders,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name, arguments: args }
+      })
+    });
+    const responseText = await response.text();
+    assert.equal(response.status, 200, name + " failed: " + responseText);
+    const body = JSON.parse(responseText);
+    assert.notEqual(body.result?.isError, true, name + " returned an MCP tool error: " + (body.result?.content?.[0]?.text || responseText));
+    return JSON.parse(body.result.content[0].text);
+  }
+
+  const waitResult = await callTool(4, "browser_wait_for", { selector: "body", state: "visible" });
+  assert.equal(waitResult.ready, true);
+
+  const inspected = await callTool(5, "browser_inspect", { selector: "body" });
+  assert.equal(inspected.tag, "body");
+  assert.ok(inspected.text.length > 20, "Inspect should return page text.");
+  assert.equal("value" in inspected, false, "Inspect must not disclose input values.");
+
+  const links = await callTool(6, "browser_extract_links", { maxLinks: 10 });
+  assert.equal(links.links.length, links.count);
+  assert.ok(links.count <= 10);
+
+  const position = await callTool(7, "browser_scroll", { direction: "down", amount: 100 });
+  assert.equal(typeof position.y, "number");
+
+  const hovered = await callTool(8, "browser_hover", { selector: "body" });
+  assert.equal(hovered.hovered, true);
 });

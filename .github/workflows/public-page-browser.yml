@@ -1,0 +1,54 @@
+name: Public Page Browser
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Public HTTP(S) page URL (no login or secret query tokens)"
+        required: true
+        type: string
+      max_chars:
+        description: "Maximum extracted text characters (1,000–20,000)"
+        required: true
+        default: "12000"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-browser-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  browse:
+    name: Read one public page
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TASK_URL: ${{ inputs.url }}
+      TASK_MAX_CHARS: ${{ inputs.max_chars }}
+      ARTIFACT_DIR: artifacts
+    steps:
+      - name: Check out requested revision
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Browse the public page (read-only)
+        run: node scripts/public-browser-task.mjs
+      - name: Upload page text and screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openbrowser-public-page-result
+          path: |
+            artifacts/result.json
+            artifacts/screenshot.png
+          if-no-files-found: warn
+          retention-days: 1
