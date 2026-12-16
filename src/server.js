@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { BrowserController } from "./browser.js";
+import { safeFileName } from "./security.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dashboardHtml = await fs.readFile(path.join(root, "dashboard.html"), "utf8");
@@ -123,6 +124,12 @@ mcp.registerTool("browser_download", {
   inputSchema: { selector: z.string().min(1).max(500), confirmSensitive: z.boolean().optional() }
 }, async ({ selector, confirmSensitive }) => safely(async () => textResult(await browser.download(selector, Boolean(confirmSensitive)))));
 
+mcp.registerTool("browser_list_downloads", {
+  title: "List downloaded files",
+  description: "List files downloaded by this browser session. They can be retrieved from the private dashboard.",
+  inputSchema: {}
+}, async () => safely(async () => textResult(await browser.listDownloads())));
+
 mcp.registerTool("browser_wait", {
   title: "Wait for page",
   description: "Wait for a bounded number of milliseconds (maximum 10 seconds).",
@@ -185,6 +192,25 @@ const dashboard = http.createServer(async (req, res) => {
   if (requestUrl.pathname === "/api/status" && req.method === "GET") {
     return json(res, 200, await browser.status());
   }
+  if (requestUrl.pathname === "/api/files" && req.method === "GET") {
+    return json(res, 200, { files: await browser.listDownloads() });
+  }
+  if (requestUrl.pathname.startsWith("/downloads/") && req.method === "GET") {
+    try {
+      const filename = safeFileName(decodeURIComponent(requestUrl.pathname.slice("/downloads/".length)));
+      const file = await browser.readDownload(filename);
+      res.writeHead(200, {
+        "content-type": "application/octet-stream",
+        "content-length": file.bytes.length,
+        "content-disposition": "attachment; filename=\"" + filename.replace(/["\\\\]/g, "_") + "\"",
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store"
+      });
+      return res.end(file.bytes);
+    } catch {
+      return json(res, 404, { error: "Downloaded file not found." });
+    }
+  }
   if (requestUrl.pathname === "/api/screenshot" && req.method === "GET") {
     try {
       const png = await browser.screenshot();
@@ -209,6 +235,8 @@ const dashboard = http.createServer(async (req, res) => {
         case "/api/click-point": result = await browser.clickPoint(body.x, body.y); break;
         case "/api/back": result = await browser.back(); break;
         case "/api/refresh": result = await browser.refresh(); break;
+        case "/api/upload": result = await browser.prepareUpload(body.filename, body.base64); break;
+        case "/api/upload-attach": result = await browser.uploadFile(body.selector, body.filename); break;
         default: return json(res, 404, { error: "Unknown dashboard action." });
       }
       return json(res, 200, { ok: true, result });

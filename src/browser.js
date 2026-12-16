@@ -13,6 +13,7 @@ export class BrowserController {
     this.lastAction = "Browser starting";
     this.lastError = null;
     this.startedAt = null;
+    this.hostChecks = new Map();
   }
 
   async start() {
@@ -27,6 +28,23 @@ export class BrowserController {
       args: ["--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check"]
     });
     this.context.setDefaultTimeout(12000);
+
+    // Enforce the destination policy for every HTTP request, including redirects and subresources.
+    await this.context.route("**/*", async (route) => {
+      const requestUrl = route.request().url();
+      if (/^(about:|data:|blob:)/i.test(requestUrl)) return route.continue();
+      try {
+        const parsed = new URL(requestUrl);
+        const expiresAt = this.hostChecks.get(parsed.hostname) || 0;
+        await assertSafeHttpUrl(requestUrl, { resolveDns: expiresAt < Date.now() });
+        this.hostChecks.set(parsed.hostname, Date.now() + 10000);
+        await route.continue();
+      } catch (error) {
+        this.lastError = error instanceof Error ? error.message : String(error);
+        await route.abort("blockedbyclient");
+      }
+    });
+
     this.page = this.context.pages()[0] || await this.context.newPage();
     this.context.on("page", (page) => {
       this.page = page;
@@ -172,6 +190,25 @@ export class BrowserController {
     await page.locator(selector).first().setInputFiles(target);
     this.lastAction = "Attached a prepared file";
     return { uploaded: true, filename: name };
+  }
+
+  async listDownloads() {
+    const entries = await fs.readdir(this.downloadDir, { withFileTypes: true });
+    const files = [];
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const filename = safeFileName(entry.name);
+      const stat = await fs.stat(path.join(this.downloadDir, filename));
+      files.push({ filename, bytes: stat.size, modifiedAt: stat.mtime.toISOString() });
+    }
+    return files.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+  }
+
+  async readDownload(filename) {
+    const name = safeFileName(filename);
+    const target = path.join(this.downloadDir, name);
+    const bytes = await fs.readFile(target);
+    return { filename: name, bytes };
   }
 
   async download(selector, confirmed = false) {

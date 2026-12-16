@@ -15,14 +15,14 @@ h1{font-size:20px;margin:0}.muted{color:#9aa8c2;font-size:13px}
 input,button{font:inherit;border-radius:9px;border:1px solid #31415f;padding:10px;background:#0c1427;color:#eef3ff}
 input{min-width:0;flex:1}button{cursor:pointer;background:#1b2b48}button:hover{background:#263b60}
 button.primary{background:#245a9e;border-color:#3877be}
-button.danger{border-color:#87504a;color:#ffc4ba}
-.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px}
 .screen{padding:8px;background:#050913;border-radius:10px;overflow:hidden}
 #screen{display:block;width:100%;height:auto;cursor:crosshair;min-height:220px;object-fit:contain}
 .side{display:flex;flex-direction:column;gap:10px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;color:#c5d2e9;font-size:12px;max-height:180px;overflow:auto}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;color:#c5d2e9;font-size:12px;max-height:160px;overflow:auto}
 label{font-size:12px;color:#aab8d0}
 .small{font-size:11px;color:#8595b3}
+.files{max-height:170px;overflow:auto;font-size:12px}.files a{color:#a9d2ff;display:block;padding:4px 0;overflow-wrap:anywhere}
 @media(max-width:850px){.layout{grid-template-columns:1fr}body{padding:10px}}
 </style>
 </head>
@@ -38,7 +38,7 @@ label{font-size:12px;color:#aab8d0}
     <button id="back">Back</button>
     <button id="refresh">Refresh</button>
   </div>
-  <div class="small" style="margin-top:8px">Sign in manually in this browser. Browser profile persists in this Codespace; keep this dashboard port private.</div>
+  <div class="small" style="margin-top:8px">Sign in manually in this browser. The browser profile is stored in this Codespace; keep this dashboard port private.</div>
 </div>
 <div class="layout">
   <main class="panel">
@@ -55,13 +55,17 @@ label{font-size:12px;color:#aab8d0}
       <div class="row" style="margin-top:8px"><input id="key" placeholder="Enter / Tab / Escape"><button id="press">Press key</button></div>
     </section>
     <section class="panel">
-      <strong>Form field</strong>
-      <label for="selector">CSS selector</label>
-      <input id="selector" placeholder="input[name=email]" style="width:100%;margin:6px 0">
-      <label for="value">Value (not stored in logs)</label>
-      <input id="value" placeholder="Value to fill" style="width:100%;margin:6px 0">
-      <button id="fill">Fill field</button>
-      <div class="small" style="margin-top:7px">Filling does not submit the form.</div>
+      <strong>Upload a file</strong>
+      <input type="file" id="file" style="width:100%;margin:8px 0">
+      <button id="upload">Send file to browser storage</button>
+      <label for="uploadSelector">File input CSS selector</label>
+      <input id="uploadSelector" placeholder="input[type=file]" style="width:100%;margin:6px 0">
+      <button id="attach">Attach saved file to page</button>
+      <div id="uploadInfo" class="small" style="margin-top:7px">Maximum file size: 8 MB.</div>
+    </section>
+    <section class="panel">
+      <strong>Downloads</strong>
+      <div id="files" class="files small">No downloaded files yet.</div>
     </section>
     <section class="panel">
       <strong>Session status</strong>
@@ -72,6 +76,7 @@ label{font-size:12px;color:#aab8d0}
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
+let savedFilename = "";
 async function post(path, data) {
   const response = await fetch(path, {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data || {})});
   const result = await response.json();
@@ -80,7 +85,7 @@ async function post(path, data) {
 }
 function showError(error) { $("error").textContent = error ? String(error) : ""; }
 async function act(path, data) {
-  try { await post(path, data); showError(""); await status(); refreshScreen(); }
+  try { await post(path, data); showError(""); await status(); refreshScreen(); loadFiles(); }
   catch (error) { showError(error.message); }
 }
 async function status() {
@@ -93,6 +98,13 @@ async function status() {
   } catch (error) { $("badge").textContent = "Disconnected"; showError(error.message); }
 }
 function refreshScreen() { $("screen").src = "/api/screenshot?t=" + Date.now(); }
+async function loadFiles() {
+  try {
+    const payload = await (await fetch("/api/files",{cache:"no-store"})).json();
+    const files = payload.files || [];
+    $("files").innerHTML = files.length ? files.map((file)=>"<a href='/downloads/"+encodeURIComponent(file.filename)+"'>"+file.filename+" ("+Math.ceil(file.bytes/1024)+" KB)</a>").join("") : "No downloaded files yet.";
+  } catch (_) {}
+}
 $("go").onclick = () => act("/api/navigate",{url:$("url").value});
 $("url").addEventListener("keydown",(event)=>{if(event.key==="Enter")$("go").click();});
 $("back").onclick = () => act("/api/back");
@@ -100,15 +112,32 @@ $("refresh").onclick = () => act("/api/refresh");
 $("type").onclick = () => { const value=$("typing").value; $("typing").value=""; act("/api/type",{text:value}); };
 $("typing").addEventListener("keydown",(event)=>{if(event.key==="Enter")$("type").click();});
 $("press").onclick = () => act("/api/key",{key:$("key").value});
-$("fill").onclick = () => act("/api/fill",{selector:$("selector").value,value:$("value").value});
+$("upload").onclick = async () => {
+  const file=$("file").files[0];
+  if(!file){showError("Choose a file first.");return;}
+  if(file.size>8*1024*1024){showError("File exceeds 8 MB.");return;}
+  try{
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    let binary="";
+    for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+    const result=await post("/api/upload",{filename:file.name,base64:btoa(binary)});
+    savedFilename=result.result.filename;
+    $("uploadInfo").textContent="Saved: "+savedFilename+" — choose a file input selector and attach it.";
+    showError("");
+  }catch(error){showError(error.message);}
+};
+$("attach").onclick = () => {
+  if(!savedFilename){showError("Upload a file to browser storage first.");return;}
+  act("/api/upload-attach",{selector:$("uploadSelector").value || "input[type=file]",filename:savedFilename});
+};
 $("screen").addEventListener("click",(event)=>{
   const rect=$("screen").getBoundingClientRect();
   const x=(event.clientX-rect.left)/rect.width*1280;
   const y=(event.clientY-rect.top)/rect.height*850;
   act("/api/click-point",{x,y});
 });
-status();refreshScreen();
-setInterval(()=>{status();refreshScreen();},1600);
+status();refreshScreen();loadFiles();
+setInterval(()=>{status();refreshScreen();loadFiles();},1800);
 </script>
 </body>
 </html>
