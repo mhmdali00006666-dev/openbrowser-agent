@@ -42,7 +42,7 @@ Never put runtime keys, browser cookies, session files, or real credentials into
 - Dashboard: Codespaces-forwarded port `8788` (keep it private).
 - Health: `http://127.0.0.1:8765/healthz`; readiness: `http://127.0.0.1:8765/readyz`.
 
-Tools: `browser_navigate`, `browser_search`, `browser_snapshot`, `browser_click`, `browser_fill`, `browser_press_key`, `browser_back`, `browser_tabs`, `browser_screenshot`, `browser_prepare_upload`, `browser_upload_file`, `browser_download`, and `browser_wait`.
+Tools: `browser_status`, `browser_navigate`, `browser_search`, `browser_snapshot`, `browser_extract_links`, `browser_inspect`, `browser_scroll`, `browser_wait_for`, `browser_hover`, `browser_select_option`, `browser_click`, `browser_fill`, `browser_press_key`, `browser_back`, `browser_tabs`, `browser_screenshot`, `browser_prepare_upload`, `browser_upload_file`, `browser_download`, `browser_list_downloads`, and `browser_wait`.
 
 Sensitive actions (such as purchase, payment, delete, submit, send, publish, or transfer) require an explicit confirmation flag. Pressing Enter while focus is inside a form also requires confirmation because it may submit the form. The dashboard is for manual supervision; it is not a bypass for a website's security checks.
 
