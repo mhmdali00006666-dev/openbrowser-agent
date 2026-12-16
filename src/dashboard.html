@@ -46,7 +46,7 @@ label{font-size:12px;color:#aab8d0}
       <strong>Live browser viewport</strong>
       <span class="small">Click the image to interact with the page</span>
     </div>
-    <div class="screen"><img id="screen" alt="Live browser screenshot"></div>
+    <div class="screen"><img id="screen" src="/live.mjpg" alt="Live browser screenshot"></div>
   </main>
   <aside class="side">
     <section class="panel">
@@ -85,7 +85,7 @@ async function post(path, data) {
 }
 function showError(error) { $("error").textContent = error ? String(error) : ""; }
 async function act(path, data) {
-  try { await post(path, data); showError(""); await status(); refreshScreen(); loadFiles(); }
+  try { await post(path, data); showError(""); await status();  loadFiles(); }
   catch (error) { showError(error.message); }
 }
 async function status() {
@@ -97,7 +97,6 @@ async function status() {
     if (s.lastError) showError(s.lastError);
   } catch (error) { $("badge").textContent = "Disconnected"; showError(error.message); }
 }
-function refreshScreen() { $("screen").src = "/api/screenshot?t=" + Date.now(); }
 async function loadFiles() {
   try {
     const payload = await (await fetch("/api/files",{cache:"no-store"})).json();
@@ -136,8 +135,8 @@ $("screen").addEventListener("click",(event)=>{
   const y=(event.clientY-rect.top)/rect.height*850;
   act("/api/click-point",{x,y});
 });
-status();refreshScreen();loadFiles();
-setInterval(()=>{status();refreshScreen();loadFiles();},1800);
+status();loadFiles();
+setInterval(()=>{status();loadFiles();},1800);
 </script>
 </body>
 </html>

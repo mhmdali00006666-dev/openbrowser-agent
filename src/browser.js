@@ -18,9 +18,52 @@ export class BrowserController {
     this.lastAction = "Browser starting";
     this.lastError = null;
     this.startedAt = null;
+    this.paused = false;
+    this.stopped = false;
+    this.events = [];
+    this.recordAction("Browser starting");
+  }
+
+  recordAction(action) {
+    this.lastAction = String(action);
+    this.events.unshift({ at: new Date().toISOString(), type: "action", action: this.lastAction.slice(0, 160) });
+    if (this.events.length > 25) this.events.length = 25;
+  }
+
+  recordError(error) {
+    this.lastError = error instanceof Error ? error.message : String(error);
+    this.events.unshift({ at: new Date().toISOString(), type: "error", action: "Browser action failed" });
+    if (this.events.length > 25) this.events.length = 25;
+  }
+
+  async pause() {
+    if (!this.context) throw new Error("Browser is not started.");
+    this.paused = true;
+    this.recordAction("Browser paused");
+    return { paused: true };
+  }
+
+  async resume() {
+    if (this.stopped || !this.context) {
+      await this.start();
+    } else {
+      this.paused = false;
+      this.recordAction("Browser resumed");
+    }
+    return { paused: false, ready: Boolean(this.context) };
+  }
+
+  async stop() {
+    this.paused = false;
+    this.stopped = true;
+    await this.close();
+    this.recordAction("Browser stopped");
+    return { stopped: true };
   }
 
   async start() {
+    this.stopped = false;
+    this.paused = false;
     await fs.mkdir(this.uploadDir, { recursive: true });
     await fs.mkdir(this.downloadDir, { recursive: true });
     const profileDir = path.join(this.dataDir, "browser-profile");
@@ -43,7 +86,7 @@ export class BrowserController {
         await assertSafeHttpUrl(requestUrl, { resolveDns: true });
         await route.continue();
       } catch (error) {
-        this.lastError = error instanceof Error ? error.message : String(error);
+        this.recordError(error);
         await route.abort("blockedbyclient");
       }
     });
@@ -58,7 +101,7 @@ export class BrowserController {
         await assertSafeHttpUrl(target.href, { resolveDns: true });
         socket.connectToServer();
       } catch (error) {
-        this.lastError = error instanceof Error ? error.message : String(error);
+        this.recordError(error);
         await socket.close({ code: 1008, reason: "Blocked by browser network policy" });
       }
     });
@@ -66,21 +109,25 @@ export class BrowserController {
     this.page = this.context.pages()[0] || await this.context.newPage();
     this.context.on("page", (page) => {
       this.page = page;
-      this.lastAction = "New tab opened";
+      this.recordAction("New tab opened");
       page.on("framenavigated", (frame) => {
-        if (frame === page.mainFrame()) this.lastAction = "Page navigated";
+        if (frame === page.mainFrame()) this.recordAction("Page navigated");
       });
     });
     this.page.on("framenavigated", (frame) => {
-      if (frame === this.page.mainFrame()) this.lastAction = "Page navigated";
+      if (frame === this.page.mainFrame()) this.recordAction("Page navigated");
     });
     this.startedAt = new Date().toISOString();
-    this.lastAction = "Browser ready";
+    this.recordAction("Browser ready");
     return this.status();
   }
 
   async currentPage() {
-    if (!this.context) throw new Error("Browser is not started.");
+    if (!this.context) {
+      if (!this.stopped) throw new Error("Browser is not started.");
+      await this.start();
+    }
+    if (this.paused) throw new Error("Browser is paused. Call browser_resume before continuing.");
     if (!this.page || this.page.isClosed()) {
       this.page = this.context.pages()[0] || await this.context.newPage();
     }
@@ -92,7 +139,7 @@ export class BrowserController {
     const page = await this.currentPage();
     const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 45000 });
     await page.waitForTimeout(500);
-    this.lastAction = "Navigated to " + new URL(page.url()).hostname;
+    this.recordAction("Navigated to " + new URL(page.url()).hostname);
     this.lastError = null;
     return { url: page.url(), title: await page.title(), status: response?.status() ?? null };
   }
@@ -101,7 +148,7 @@ export class BrowserController {
     const page = await this.currentPage();
     const title = await page.title().catch(() => "");
     const text = await page.locator("body").innerText({ timeout: 10000 }).catch(() => "");
-    this.lastAction = "Page text captured";
+    this.recordAction("Page text captured");
     return { url: page.url(), title, text: text.slice(0, maxChars), truncated: text.length > maxChars };
   }
 
@@ -132,7 +179,7 @@ export class BrowserController {
       unique.push(link);
       if (unique.length >= limit) break;
     }
-    this.lastAction = "Extracted page links";
+    this.recordAction("Extracted page links");
     return { url: page.url(), count: unique.length, links: unique };
   }
 
@@ -166,7 +213,7 @@ export class BrowserController {
         }
       };
     });
-    this.lastAction = "Inspected page element";
+    this.recordAction("Inspected page element");
     return element;
   }
 
@@ -191,7 +238,7 @@ export class BrowserController {
         documentWidth: document.documentElement.scrollWidth
       };
     }, vector);
-    this.lastAction = "Scrolled page " + String(direction).toLowerCase();
+    this.recordAction("Scrolled page " + String(direction).toLowerCase());
     return position;
   }
 
@@ -201,21 +248,21 @@ export class BrowserController {
     if (!allowedStates.includes(state)) throw new Error("Unsupported selector wait state.");
     const boundedTimeout = Math.max(100, Math.min(Number(timeout) || 10000, 15000));
     await page.locator(selector).first().waitFor({ state, timeout: boundedTimeout });
-    this.lastAction = "Waited for selector state: " + state;
+    this.recordAction("Waited for selector state: " + state);
     return { selector, state, ready: true };
   }
 
   async hover(selector) {
     const page = await this.currentPage();
     await page.locator(selector).first().hover();
-    this.lastAction = "Hovered page element";
+    this.recordAction("Hovered page element");
     return { hovered: true, selector };
   }
 
   async selectOption(selector, value) {
     const page = await this.currentPage();
     const selected = await page.locator(selector).first().selectOption(String(value));
-    this.lastAction = "Selected an option";
+    this.recordAction("Selected an option");
     return { selected: Array.isArray(selected) ? selected : [selected], selector };
   }
 
@@ -235,14 +282,14 @@ export class BrowserController {
       throw new Error("This element may perform an irreversible action. Repeat with confirmSensitive=true only after human approval.");
     }
     await locator.click();
-    this.lastAction = "Clicked selector: " + selector.slice(0, 100);
+    this.recordAction("Clicked selector: " + selector.slice(0, 100));
     return { clicked: true, element: meta };
   }
 
   async fill(selector, value) {
     const page = await this.currentPage();
     await page.locator(selector).first().fill(String(value));
-    this.lastAction = "Filled a form field";
+    this.recordAction("Filled a form field");
     return { filled: true, selector };
   }
 
@@ -269,14 +316,14 @@ export class BrowserController {
       }
     }
     await page.keyboard.press(key);
-    this.lastAction = "Pressed a keyboard key";
+    this.recordAction("Pressed a keyboard key");
     return { pressed: key };
   }
 
   async typeText(text) {
     const page = await this.currentPage();
     await page.keyboard.type(String(text));
-    this.lastAction = "Typed text into the focused page";
+    this.recordAction("Typed text into the focused page");
     return { typed: true, length: String(text).length };
   }
 
@@ -288,21 +335,21 @@ export class BrowserController {
       throw new Error("Click coordinates are outside the browser viewport.");
     }
     await page.mouse.click(px, py);
-    this.lastAction = "Human dashboard clicked the page";
+    this.recordAction("Human dashboard clicked the page");
     return { clicked: true, x: px, y: py };
   }
 
   async back() {
     const page = await this.currentPage();
     await page.goBack({ waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => null);
-    this.lastAction = "Navigated back";
+    this.recordAction("Navigated back");
     return { url: page.url(), title: await page.title().catch(() => "") };
   }
 
   async refresh() {
     const page = await this.currentPage();
     await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
-    this.lastAction = "Page refreshed";
+    this.recordAction("Page refreshed");
     return { url: page.url(), title: await page.title() };
   }
 
@@ -320,6 +367,11 @@ export class BrowserController {
     return page.screenshot({ type: "png", fullPage: false, animations: "disabled" });
   }
 
+  async screenshotJpeg() {
+    const page = await this.currentPage();
+    return page.screenshot({ type: "jpeg", quality: 72, fullPage: false, animations: "disabled" });
+  }
+
   async prepareUpload(filename, base64) {
     const name = safeFileName(filename);
     const encoded = String(base64 || "").replace(/^data:[^,]+,/, "");
@@ -330,7 +382,7 @@ export class BrowserController {
     if (bytes.length > 8 * 1024 * 1024) throw new Error("Upload exceeds the 8 MB limit.");
     const target = path.join(this.uploadDir, name);
     await fs.writeFile(target, bytes, { mode: 0o600 });
-    this.lastAction = "Prepared an upload file";
+    this.recordAction("Prepared an upload file");
     return { filename: name, bytes: bytes.length };
   }
 
@@ -340,7 +392,7 @@ export class BrowserController {
     await fs.access(target);
     const page = await this.currentPage();
     await page.locator(selector).first().setInputFiles(target);
-    this.lastAction = "Attached a prepared file";
+    this.recordAction("Attached a prepared file");
     return { uploaded: true, filename: name };
   }
 
@@ -385,26 +437,51 @@ export class BrowserController {
     const filename = safeFileName(download.suggestedFilename());
     const target = path.join(this.downloadDir, filename);
     await download.saveAs(target);
-    this.lastAction = "Downloaded " + filename;
+    this.recordAction("Downloaded " + filename);
+    return { filename, path: target, url: download.url() };
+  }
+
+  async downloadUrl(rawUrl) {
+    const url = await assertSafeHttpUrl(rawUrl);
+    const page = await this.currentPage();
+    const downloadPromise = page.waitForEvent("download", { timeout: 30000 });
+    const navigationPromise = page.goto(url.href, {
+      waitUntil: "commit",
+      timeout: 30000
+    }).catch(() => null);
+    const [download] = await Promise.all([downloadPromise, navigationPromise]);
+    const filename = safeFileName(download.suggestedFilename());
+    const target = path.join(this.downloadDir, filename);
+    await download.saveAs(target);
+    this.recordAction("Downloaded " + filename);
     return { filename, path: target, url: download.url() };
   }
 
   async wait(milliseconds) {
     const ms = Math.max(0, Math.min(Number(milliseconds) || 0, 10000));
     await (await this.currentPage()).waitForTimeout(ms);
-    this.lastAction = "Waited " + ms + " ms";
+    this.recordAction("Waited " + ms + " ms");
     return { waitedMs: ms };
   }
 
   async status() {
-    const page = this.context ? await this.currentPage() : null;
+    const page = this.context && this.page && !this.page.isClosed() ? this.page : null;
     return {
-      ready: Boolean(this.context && page),
-      url: page?.url() || "about:blank",
+      ready: Boolean(this.context && page && !this.paused),
+      connected: Boolean(this.context),
+      paused: this.paused,
+      stopped: this.stopped,
+      url: page?.url() || null,
       title: page ? await page.title().catch(() => "") : "",
       tabs: this.context?.pages().length || 0,
       lastAction: this.lastAction,
       lastError: this.lastError,
+      recentEvents: this.events.slice(0, 10),
+      liveView: {
+        available: Boolean(this.context),
+        dashboardPort: Number(process.env.DASHBOARD_PORT || 8788),
+        path: "/dashboard"
+      },
       startedAt: this.startedAt,
       headless: process.env.HEADLESS !== "false"
     };

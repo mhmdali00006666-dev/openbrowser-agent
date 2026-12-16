@@ -7,7 +7,7 @@ OpenBrowser Agent is a self-hosted browser automation service for ChatGPT and ot
 ## What is included
 
 - Playwright Chromium with a persistent profile stored outside Git.
-- Streamable HTTP MCP endpoint at `http://127.0.0.1:8765/mcp`.
+- Streamable HTTP MCP endpoint at `http://127.0.0.1:3988/mcp`.
 - Human-control dashboard at port `8788` with a live screenshot, address navigation and manual controls.
 - Browser tools for navigation, page text, click, form fill, key press, back, tabs, screenshots, safe file uploads and downloads.
 - Guardrails for non-HTTP URLs, non-public IP destinations, DNS results, and potentially irreversible page actions.
@@ -15,18 +15,18 @@ OpenBrowser Agent is a self-hosted browser automation service for ChatGPT and ot
 - GitHub Codespaces development container with browser dependencies pre-installed.
 - Optional OpenAI Secure MCP Tunnel client runner. The tunnel daemon only starts when the required Codespaces secrets are present.
 
-## ChatGPT account compatibility
+## ChatGPT MCP connection
 
-**Checked on December 16, 2026:** OpenAI's current documentation limits direct custom remote MCP server connections in ChatGPT to Business and Enterprise/Edu workspaces. ChatGPT Sites, which can host MCP tools as a plugin, is available on Plus/Pro and Business/Enterprise plans, not Free. A Free ChatGPT account therefore cannot currently connect to this remote MCP tunnel directly from the ChatGPT mobile app or web interface. The browser service remains usable by other compatible MCP clients.
+The repository exposes a Streamable HTTP MCP endpoint. Connect it through the MCP connector or Secure MCP Tunnel available in your ChatGPT workspace. Connector availability and setup are managed in ChatGPT; this repository supplies the server runtime.
 
-Check the current OpenAI requirements before provisioning a Codespace solely for ChatGPT integration:
-- [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
-- [Creating and using ChatGPT Sites](https://help.openai.com/en/articles/20001339-creating-and-using-chatgpt-sites)
+Uploading an instruction archive or tool manifest does not start the MCP server. The host must be running, the tunnel must report healthy, and the connector must successfully complete MCP initialization and `tools/list` before its tools can be used in a conversation.
+
+The server exposes both the original tool names and compatibility aliases expected by the OpenBrowser Agent ChatGPT tool manifest.
 
 ## Quick start: GitHub Codespaces
 
 1. Open this repository and choose **Code → Codespaces → Create codespace on main**.
-2. Wait for the development container to finish creating. The dashboard is forwarded on port **8788** and should remain **Private**.
+2. Wait for the development container to finish creating. The dashboard is available on the same MCP process at **3988** and is also forwarded on port **8788** and should remain **Private**.
 3. Open the forwarded **Browser Dashboard** port. Navigate to a website and sign in manually. The browser profile is saved inside the Codespace, not committed to Git.
 4. To expose the MCP server to ChatGPT, add these **Codespaces secrets** in GitHub Settings → Secrets and variables → Codespaces, then make them available to this repository:
    - `CONTROL_PLANE_API_KEY`: a restricted OpenAI runtime key with **Tunnels Read** and **Tunnels Use**.
@@ -38,11 +38,15 @@ Never put runtime keys, browser cookies, session files, or real credentials into
 
 ## MCP endpoint and tools
 
-- MCP: `http://127.0.0.1:8765/mcp` (private to the Codespace).
-- Dashboard: Codespaces-forwarded port `8788` (keep it private).
-- Health: `http://127.0.0.1:8765/healthz`; readiness: `http://127.0.0.1:8765/readyz`.
+- MCP: `http://127.0.0.1:3988/mcp` (private to the Codespace).
+- Dashboard and live stream: `http://127.0.0.1:3988/` and `http://127.0.0.1:3988/live.mjpg`.
+- Dashboard: `http://127.0.0.1:3988/` and Codespaces-forwarded port `8788` (keep it private).
+- Live view stream: `/live.mjpg` on either dashboard origin.
+- Health: `http://127.0.0.1:3988/healthz`; readiness: `http://127.0.0.1:3988/readyz`.
 
-Tools: `browser_status`, `browser_navigate`, `browser_search`, `browser_snapshot`, `browser_extract_links`, `browser_inspect`, `browser_scroll`, `browser_wait_for`, `browser_hover`, `browser_select_option`, `browser_click`, `browser_fill`, `browser_press_key`, `browser_back`, `browser_tabs`, `browser_screenshot`, `browser_prepare_upload`, `browser_upload_file`, `browser_download`, `browser_list_downloads`, and `browser_wait`.
+Connector-compatible tools: `web_search`, `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_press`, `browser_screenshot`, `browser_download` (direct URL), `browser_upload`, `browser_status`, `browser_pause`, `browser_resume`, and `browser_stop`.
+
+The server also retains extended tools: `browser_navigate`, `browser_search`, `browser_extract_links`, `browser_inspect`, `browser_scroll`, `browser_wait_for`, `browser_hover`, `browser_select_option`, `browser_fill`, `browser_press_key`, `browser_back`, `browser_tabs`, `browser_prepare_upload`, `browser_upload_file`, `browser_download_click`, `browser_list_downloads`, and `browser_wait`.
 
 Sensitive actions (such as purchase, payment, delete, submit, send, publish, or transfer) require an explicit confirmation flag. Pressing Enter while focus is inside a form also requires confirmation because it may submit the form. The dashboard is for manual supervision; it is not a bypass for a website's security checks.
 

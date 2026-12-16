@@ -16,7 +16,7 @@
   "containerEnv": {
     "HEADLESS": "true",
     "DATA_DIR": ".runtime",
-    "MCP_PORT": "8765",
+    "MCP_PORT": "3988",
     "DASHBOARD_PORT": "8788",
     "PLAYWRIGHT_BROWSERS_PATH": "/ms-playwright"
   }
