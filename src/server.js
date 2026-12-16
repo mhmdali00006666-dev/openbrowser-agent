@@ -265,6 +265,15 @@ const mcpHttp = http.createServer(async (req, res) => {
   const requestUrl = new URL(req.url || "/", "http://127.0.0.1");
   if (requestUrl.pathname === "/healthz") return json(res, 200, { ok: true, service: "openbrowser-agent-mcp" });
   if (!isRuntimeAuthorized(req)) return json(res, 401, { error: "Unauthorized." });
+  if (requestUrl.pathname === "/internal/prepare-snapshot" && req.method === "POST") {
+    try {
+      await browser.close();
+      return json(res, 200, { ok: true, browserClosed: true, statePersisted: true });
+    } catch (error) {
+      browser.recordError(error);
+      return json(res, 500, { ok: false, error: "Could not persist browser state." });
+    }
+  }
   if (requestUrl.pathname === "/readyz") return json(res, 200, { ready: true, browser: await browser.status() });
   if (await handleDashboardRequest(req, res)) return;
   if (requestUrl.pathname !== "/mcp") return json(res, 404, { error: "Not found" });
