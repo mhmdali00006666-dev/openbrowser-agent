@@ -137,7 +137,7 @@ test("server starts, serves dashboard, and exposes working MCP tools", { timeout
   assert.equal(callResponse.status, 200, "MCP browser_navigate failed: " + callText);
   const callBody = JSON.parse(callText);
   assert.notEqual(callBody.result?.isError, true);
-  assert.match(JSON.stringify(callBody.result), /example\\.com/i);
+  assert.match(JSON.stringify(callBody.result), /example\.com/i);
 
   async function callTool(id, name, args) {
     const response = await fetch(BASE + "/mcp", {
