@@ -70,6 +70,52 @@ function createMcpServer() {
     inputSchema: { maxChars: z.number().int().min(500).max(20000).optional() }
   }, async ({ maxChars }) => safely(async () => textResult(await browser.snapshot(maxChars || 14000))));
 
+  mcp.registerTool("browser_extract_links", {
+    title: "Extract page links",
+    description: "List unique HTTP(S) links from the active page without opening them.",
+    inputSchema: { maxLinks: z.number().int().min(1).max(200).optional() }
+  }, async ({ maxLinks }) => safely(async () => textResult(await browser.extractLinks(maxLinks || 80))));
+
+  mcp.registerTool("browser_inspect", {
+    title: "Inspect page element",
+    description: "Inspect the first matching element's visible text, role, labels, type, state, and position. Input values are never returned.",
+    inputSchema: { selector: z.string().min(1).max(500) }
+  }, async ({ selector }) => safely(async () => textResult(await browser.inspect(selector))));
+
+  mcp.registerTool("browser_scroll", {
+    title: "Scroll page",
+    description: "Scroll the active page in a direction by a bounded distance.",
+    inputSchema: {
+      direction: z.enum(["up", "down", "left", "right"]).optional(),
+      amount: z.number().int().min(0).max(2000).optional()
+    }
+  }, async ({ direction, amount }) => safely(async () => textResult(await browser.scroll(direction || "down", amount || 650))));
+
+  mcp.registerTool("browser_wait_for", {
+    title: "Wait for page element",
+    description: "Wait for a CSS selector to become attached, detached, visible, or hidden.",
+    inputSchema: {
+      selector: z.string().min(1).max(500),
+      state: z.enum(["attached", "detached", "visible", "hidden"]).optional(),
+      timeout: z.number().int().min(100).max(15000).optional()
+    }
+  }, async ({ selector, state, timeout }) => safely(async () => textResult(await browser.waitForSelector(selector, state || "visible", timeout || 10000))));
+
+  mcp.registerTool("browser_hover", {
+    title: "Hover page element",
+    description: "Move the pointer over the first element matching a CSS selector.",
+    inputSchema: { selector: z.string().min(1).max(500) }
+  }, async ({ selector }) => safely(async () => textResult(await browser.hover(selector))));
+
+  mcp.registerTool("browser_select_option", {
+    title: "Select dropdown option",
+    description: "Select an option by value in a visible HTML select element. Does not submit the form.",
+    inputSchema: {
+      selector: z.string().min(1).max(500),
+      value: z.string().max(500)
+    }
+  }, async ({ selector, value }) => safely(async () => textResult(await browser.selectOption(selector, value))));
+
   mcp.registerTool("browser_click", {
     title: "Click page element",
     description: "Click the first element matching a CSS selector. Potentially irreversible actions require confirmSensitive=true after human approval.",
