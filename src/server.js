@@ -50,7 +50,7 @@ function createMcpServer() {
 
   mcp.registerTool("browser_navigate", {
     title: "Navigate browser",
-    description: "Navigate the persistent browser to an HTTP(S) URL. Private-network targets are blocked by default.",
+    description: "Navigate the persistent browser to an HTTP(S) URL. Non-public network targets are blocked by default.",
     inputSchema: { url: z.string().url() }
   }, async ({ url }) => safely(async () => textResult(await browser.navigate(url))));
 
@@ -84,9 +84,9 @@ function createMcpServer() {
 
   mcp.registerTool("browser_press_key", {
     title: "Press keyboard key",
-    description: "Press a Playwright keyboard key such as Enter, Tab, Escape, or Control+A. Sensitive page actions still require approval.",
-    inputSchema: { key: z.string().min(1).max(40) }
-  }, async ({ key }) => safely(async () => textResult(await browser.pressKey(key))));
+    description: "Press a Playwright keyboard key. Enter in a form or an activation key on a sensitive control requires confirmSensitive=true after human approval.",
+    inputSchema: { key: z.string().min(1).max(40), confirmSensitive: z.boolean().optional() }
+  }, async ({ key, confirmSensitive }) => safely(async () => textResult(await browser.pressKey(key, Boolean(confirmSensitive)))));
 
   mcp.registerTool("browser_back", {
     title: "Go back",
